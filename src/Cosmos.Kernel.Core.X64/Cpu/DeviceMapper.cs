@@ -4,7 +4,6 @@ using Cosmos.Kernel.Boot.Limine;
 using Cosmos.Kernel.Core.IO;
 using Cosmos.Kernel.Core.Memory;
 using Cosmos.Kernel.Core.X64.Bridge;
-using SchedSpinLock = Cosmos.Kernel.Core.Scheduler.SpinLock;
 
 namespace Cosmos.Kernel.Core.X64.Cpu;
 
@@ -94,20 +93,7 @@ public static unsafe class DeviceMapper
     /// <summary>Bytes in one page a page table maps.</summary>
     private const ulong SmallPageSize = 0x1000;
 
-    /// <summary>
-    /// Serializes page-table walks and edits. Without it, two threads
-    /// mapping blocks under the same empty PML4 or PDPT slot can each
-    /// allocate a table and link it: the second link overwrites the first,
-    /// and the mappings made through the first table vanish with it.
-    /// IRQ-safe so a preemption never parks a holder mid-edit while another
-    /// thread spins on it. Lock order: this lock may take the
-    /// <see cref="PageAllocator"/> lock beneath it (table allocation), never
-    /// the reverse, and nothing under it may call <see cref="EnsureMapped"/>
-    /// or <see cref="EnsureWriteCombining"/> again: the lock is not reentrant.
-    /// </summary>
-    private static SchedSpinLock s_lock;
-
-    /// <summary>The PAT entry holding write-combining, <see cref="PatWithoutWriteCombining"/> when none does, or <see cref="PatUnread"/>. Read under <see cref="s_lock"/>.</summary>
+    /// <summary>The PAT entry holding write-combining, <see cref="PatWithoutWriteCombining"/> when none does, or <see cref="PatUnread"/>. Read under <see cref="PageTableLock"/>.</summary>
     private static int s_writeCombiningIndex = PatUnread;
 
     /// <summary>
@@ -156,7 +142,7 @@ public static unsafe class DeviceMapper
         ulong alignedPhys = physBase & Align2MiB;
         ulong virt = alignedPhys + hhdm;
 
-        using (s_lock.AcquireIrqSafe())
+        using (PageTableLock.Acquire())
         {
             int patIndex = writeCombining ? WriteCombiningIndex() : PatWithoutWriteCombining;
             return MapBlock(alignedPhys, virt, hhdm, patIndex);
@@ -169,7 +155,7 @@ public static unsafe class DeviceMapper
     /// in the pages a 4 KiB table there leaves out: uncacheable, or through
     /// PAT entry <paramref name="patIndex"/> when it names one (0 to 7), in
     /// which case the mappings already there take it too. Caller holds
-    /// <see cref="s_lock"/>.
+    /// <see cref="PageTableLock"/>.
     /// </summary>
     private static bool MapBlock(ulong alignedPhys, ulong virt, ulong hhdm, int patIndex)
     {
@@ -251,7 +237,7 @@ public static unsafe class DeviceMapper
     /// <paramref name="patIndex"/>, every page is mapped through it, the
     /// present ones too. The table maps the 2 MiB block at
     /// <paramref name="alignedPhys"/>, seen at <paramref name="virt"/>.
-    /// Silent when the table was full. Caller holds <see cref="s_lock"/>.
+    /// Silent when the table was full. Caller holds <see cref="PageTableLock"/>.
     /// </summary>
     private static void FillTable(ulong* table, ulong alignedPhys, ulong virt, int patIndex)
     {
@@ -300,7 +286,7 @@ public static unsafe class DeviceMapper
     /// attributes (a 2 MiB entry keeps its PAT bit where a 1 GiB entry
     /// does), so one block of it can then take other attributes. The old
     /// translation is invalidated before any block changes, as a page size
-    /// change asks. Caller holds <see cref="s_lock"/>.
+    /// change asks. Caller holds <see cref="PageTableLock"/>.
     /// </summary>
     /// <returns>False when the table could not be allocated; the 1 GiB page stays.</returns>
     private static bool SplitHugePage(ulong* pdpt, int index, ulong virt)
@@ -322,7 +308,12 @@ public static unsafe class DeviceMapper
         }
 
         pdpt[index] = PageAllocator.VirtualToPhysical((ulong)page) | FlagPresent | FlagWritable;
-        X64CpuNative.InvalidatePage(virt);
+        ulong hugePageSize = TableEntries * LargePageSize;
+        ulong baseVirt = virt & ~(hugePageSize - 1);
+        for (int i = 0; i < TableEntries; i++)
+        {
+            X64CpuNative.InvalidatePage(baseVirt + (ulong)i * LargePageSize);
+        }
 
         Serial.WriteString("[DeviceMapper] Split the 1GiB page at phys 0x");
         Serial.WriteHex(phys);
@@ -333,7 +324,7 @@ public static unsafe class DeviceMapper
     /// <summary>
     /// The PAT entry that holds write-combining, read from <c>IA32_PAT</c>
     /// once; Limine's protocol puts it at 5. <see cref="PatWithoutWriteCombining"/>
-    /// when no entry holds it, logged once. Caller holds <see cref="s_lock"/>.
+    /// when no entry holds it, logged once. Caller holds <see cref="PageTableLock"/>.
     /// </summary>
     private static int WriteCombiningIndex()
     {
@@ -401,7 +392,7 @@ public static unsafe class DeviceMapper
     /// child table, allocating and linking a zeroed one when the entry is
     /// not present. Returns null when the entry is a huge page (caller
     /// handles that as already-mapped) or the allocation fails. Caller
-    /// holds <see cref="s_lock"/>.
+    /// holds <see cref="PageTableLock"/>.
     /// </summary>
     private static ulong* GetOrCreateTable(ulong* parent, int index, ulong hhdm)
     {

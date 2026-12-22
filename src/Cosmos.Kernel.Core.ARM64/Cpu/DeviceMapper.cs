@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 using Cosmos.Kernel.Boot.Limine;
 using Cosmos.Kernel.Core.ARM64.Bridge;
 using Cosmos.Kernel.Core.IO;
-using SchedSpinLock = Cosmos.Kernel.Core.Scheduler.SpinLock;
+using Cosmos.Kernel.Core.Memory;
 
 namespace Cosmos.Kernel.Core.ARM64.Cpu;
 
@@ -28,19 +28,8 @@ public static unsafe class DeviceMapper
     private const ulong BLOCK_2MB_ADDR_MASK = 0x0000FFFFFFE00000UL;
     private const ulong BLOCK_1GB_ADDR_MASK = 0x0000FFFFC0000000UL;
 
+    // Protected by PageTableLock along with all edits to the shared tables.
     private static bool s_spareL2Used;
-
-    /// <summary>
-    /// Serializes page-table walks and edits, including the check-then-set
-    /// of <see cref="s_spareL2Used"/>: two threads splitting at once would
-    /// both fill the single spare L2 table for different 1 GiB blocks, and
-    /// one L1 slot would end up pointing at the other's addresses. IRQ-safe
-    /// so a preemption never parks a holder mid-edit while another thread
-    /// spins on it. Lock order: this lock may take the PageAllocator lock
-    /// beneath it, never the reverse, and nothing under it may call
-    /// <see cref="EnsureMapped"/> again: the lock is not reentrant.
-    /// </summary>
-    private static SchedSpinLock s_lock;
 
     // ── Public API ──────────────────────────────────────────────────
 
@@ -64,7 +53,7 @@ public static unsafe class DeviceMapper
         }
 
         ulong hhdm = Limine.HHDM.Response->Offset;
-        using (s_lock.AcquireIrqSafe())
+        using (PageTableLock.Acquire())
         {
             return MapPage(physBase, hhdm);
         }
@@ -77,7 +66,7 @@ public static unsafe class DeviceMapper
     /// installs a 2 MiB Device block there unless one is already present.
     /// Silent when nothing changes: drivers call this for both ends of every
     /// region they touch, so the already-mapped path is the common one.
-    /// Caller holds <see cref="s_lock"/>.
+    /// Caller holds <see cref="PageTableLock"/>.
     /// </summary>
     private static bool MapPage(ulong physBase, ulong hhdmOffset)
     {
@@ -222,7 +211,7 @@ public static unsafe class DeviceMapper
     /// <summary>
     /// Splits a 1GiB L1 block descriptor into 512 × 2MiB L2 block descriptors,
     /// preserving the original attributes for all entries. Caller holds
-    /// <see cref="s_lock"/>.
+    /// <see cref="PageTableLock"/>.
     /// </summary>
     private static ulong* SplitL1Block(ulong* l1, int l1idx, ulong l1entry, ulong hhdmOffset)
     {
@@ -253,8 +242,8 @@ public static unsafe class DeviceMapper
         ulong blockPhysBase = l1entry & BLOCK_1GB_ADDR_MASK;
         // Lower attributes [11:2] (AttrIndx, NS, AP, SH, AF, nG)
         ulong lowerAttrs = l1entry & 0xFFC;
-        // Upper attributes [54:52] (PXN, UXN, Contiguous)
-        ulong upperAttrs = l1entry & 0x0070000000000000UL;
+        // Preserve PXN and UXN. The new blocks are independent, so clear Contiguous.
+        ulong upperAttrs = l1entry & (DESC_PXN | DESC_UXN);
 
         // Fill 512 entries as 2MiB blocks with the same attributes
         for (int i = 0; i < 512; i++)
@@ -266,15 +255,12 @@ public static unsafe class DeviceMapper
         // Ensure all L2 entries are written before updating L1
         DeviceMapperNative.DsbIsb();
 
-        // Replace L1 block with table descriptor pointing to L2
-        // Table descriptor: PA | 0x3 (valid + table)
+        // Break the old block mapping and invalidate all translations before linking the table.
+        l1[l1idx] = 0;
+        DeviceMapperNative.CleanCacheLine((ulong)(l1 + l1idx));
+        DeviceMapperNative.FlushAllTlb();
         l1[l1idx] = l2pa | DESC_VALID | DESC_TABLE;
-
-        DeviceMapperNative.DsbIsb();
-
-        // Flush entire TLB since we changed a 1GiB mapping
-        // (vale1 only flushes one page; we need broader flush)
-        DeviceMapperNative.FlushTlb(0); // will be followed by individual flushes if needed
+        DeviceMapperNative.CleanCacheLine((ulong)(l1 + l1idx));
 
         s_spareL2Used = true;
 

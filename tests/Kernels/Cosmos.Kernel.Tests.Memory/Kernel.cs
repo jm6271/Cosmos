@@ -10,10 +10,10 @@ using TR = Cosmos.TestRunner.Framework.TestRunner;
 
 namespace Cosmos.Kernel.Tests.Memory;
 
-public unsafe class Kernel : Sys.Kernel
+public unsafe partial class Kernel : Sys.Kernel
 {
     /// <summary>Number of test cases registered with the TestRunner in BeforeRun.</summary>
-    private const int ExpectedTestCount = 78;
+    private const int ExpectedTestCount = 83;
 
     /// <summary>Expected argv length: argv[0] ("cosmos") plus the 3 args passed by limine.conf.</summary>
     private const int ExpectedArgvLength = 4;
@@ -204,6 +204,11 @@ public unsafe class Kernel : Sys.Kernel
         TR.Run("V2P_HhdmAlias_Translates", TestV2PHhdmAliasTranslates);
         TR.Run("V2P_PhysicalValue_PassesThrough", TestV2PPhysicalPassesThrough);
         TR.Run("V2P_KernelImageAddress_Rejected", TestV2PKernelImageRejected);
+        TR.Run("Pager_TranslatesKernelAndHeapRoots", TestPagerTranslatesKernelAndHeapRoots);
+        TR.Run("Pager_RejectsInvalidRanges", TestPagerRejectsInvalidRanges);
+        TR.Run("Pager_RejectsNonCanonicalAddress", TestPagerRejectsNonCanonicalAddress);
+        TR.Run("Pager_MapsAndRetriesWithoutReplacingLivePages", TestPagerMapsAndRetries);
+        TR.Run("Pager_TranslatesBothEndsOfLargeMapping", TestPagerTranslatesLargeMapping);
 
         // The per-type page counts the live-debug snapshot reads from the timer tick.
         TR.Run("PageAllocator_PageCounts_MatchTheRat", TestPageCountsMatchTheRat);

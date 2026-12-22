@@ -4,6 +4,7 @@ using Cosmos.Build.API.Enum;
 using Cosmos.Kernel.Core;
 using Cosmos.Kernel.Core.ARM64.Cpu;
 using Cosmos.Kernel.Core.ARM64.IO;
+using Cosmos.Kernel.Core.ARM64.Memory;
 using Cosmos.Kernel.Core.ARM64.Power;
 using Cosmos.Kernel.Core.CPU;
 using Cosmos.Kernel.Core.Firmware;
@@ -119,6 +120,8 @@ internal class ARM64PlatformInitializer : IPlatformInitializer
     /// <inheritdoc />
     public void InitializeHardware()
     {
+        Pager.RegisterBackend(new Arm64PagerBackend());
+
         Serial.WriteString("[ARM64HAL] Initializing Generic Timer...\n");
         _timer = new GenericTimer();
         _timer.Initialize();
