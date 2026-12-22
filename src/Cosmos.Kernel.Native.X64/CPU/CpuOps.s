@@ -8,6 +8,7 @@
 .global _native_cpu_restore_irq
 .global _native_cpu_read_irq_flags
 .global _native_cpu_read_cr3
+.global _native_cpu_switch_cr3
 .global _native_cpu_invlpg
 .global _native_cpu_rdmsr
 .global X86Base_CpuId
@@ -62,6 +63,22 @@ _native_cpu_rdtsc:
 // Returns: CR3 in RAX.
 _native_cpu_read_cr3:
     mov     rax, cr3
+    ret
+
+// Switch roots with interrupts masked. Clear PGE around the CR3 write so
+// global translations from the boot root cannot survive into a private root.
+_native_cpu_switch_cr3:
+    mov     rax, cr4
+    test    eax, 1 << 7
+    jz      1f
+    mov     rcx, rax
+    and     rcx, ~(1 << 7)
+    mov     cr4, rcx
+    mov     cr3, rdi
+    mov     cr4, rax
+    ret
+1:
+    mov     cr3, rdi
     ret
 
 // Invalidate the TLB entry covering the virtual address in RDI.

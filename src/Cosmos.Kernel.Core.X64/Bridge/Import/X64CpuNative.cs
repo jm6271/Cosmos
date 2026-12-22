@@ -12,6 +12,10 @@ internal static partial class X64CpuNative
     [SuppressGCTransition]
     public static partial ulong ReadCr3();
 
+    [LibraryImport("*", EntryPoint = "_native_cpu_switch_cr3")]
+    [SuppressGCTransition]
+    public static partial void SwitchCr3(ulong value);
+
     [LibraryImport("*", EntryPoint = "_native_cpu_invlpg")]
     [SuppressGCTransition]
     public static partial void InvalidatePage(ulong virtualAddress);

@@ -3,7 +3,7 @@
 namespace Cosmos.Kernel.Core.Memory;
 
 /// <summary>
-/// Stages mappings for the active kernel address space. Descriptors share the active roots;
+/// Stages mappings for the kernel address space. Descriptors share the kernel roots;
 /// releasing one frees its region list and leaves the installed mappings in place.
 /// </summary>
 internal static unsafe class Pager
@@ -18,7 +18,7 @@ internal static unsafe class Pager
         s_backend = backend;
     }
 
-    /// <summary>Captures the current roots in a caller-owned descriptor.</summary>
+    /// <summary>Captures the kernel roots in a caller-owned descriptor.</summary>
     public static AddressSpaceDescriptor* Create()
     {
         if (s_backend is not { } backend)
@@ -33,8 +33,19 @@ internal static unsafe class Pager
         }
 
         *space = default;
-        backend.CaptureRoots(out space->RootFrame, out space->LowRootFrame);
+        backend.CaptureKernelRoots(out space->RootFrame, out space->LowRootFrame);
         return space;
+    }
+
+    public static UserAddressSpace? CreateIsolated()
+    {
+        return s_backend is { } backend ? UserAddressSpace.Create(backend) : null;
+    }
+
+    /// <summary>Switches this CPU to a private root, or restores the boot roots for null.</summary>
+    public static bool Activate(UserAddressSpace? space)
+    {
+        return s_backend is { } backend && UserAddressSpace.Activate(backend, space);
     }
 
     /// <summary>Frees the descriptor. The caller owns the lifetime of any mapped frames.</summary>

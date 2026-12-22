@@ -15,12 +15,160 @@ internal sealed unsafe class X64PagerBackend : IPagerBackend
     private const ulong Dirty = 1UL << 6;
     private const ulong Large = 1UL << 7;
     private const ulong Global = 1UL << 8;
+    private const ulong Owned = 1UL << 9;
+    private const ulong Device = 1UL << 10;
     private const ulong NoExecute = 1UL << 63;
     private const ulong AddressMask = 0x000F_FFFF_FFFF_F000;
     private const ulong LowMax = 0x0000_7FFF_FFFF_FFFF;
     private const ulong HighMin = 0xFFFF_8000_0000_0000;
     private const ulong LargeSize = 1UL << 21;
     private const uint PatMsr = 0x277;
+
+    private const int KernelStartIndex = 256;
+    private const int TableEntries = 512;
+    private readonly ulong _kernelCr3 = X64CpuNative.ReadCr3();
+    private readonly bool _kernelHalfReady;
+
+    public X64PagerBackend()
+    {
+        if (Limine.HHDM.Response is null)
+        {
+            return;
+        }
+
+        // Every private PML4 can share these PDPTs for its full lifetime,
+        // including kernel mappings first installed long after creation.
+        using var pageTables = PageTableLock.Acquire();
+        ulong offset = AddressSpace.HhdmOffset;
+        ulong* root = (ulong*)((_kernelCr3 & AddressMask) + offset);
+        for (int i = KernelStartIndex; i < TableEntries; i++)
+        {
+            if ((root[i] & Present) == 0 &&
+                GetOrCreateTable(root + i, HighMin, NoExecute, offset) is null)
+            {
+                return;
+            }
+        }
+
+        _kernelHalfReady = true;
+    }
+
+    public ulong UserLimit => LowMax + 1;
+
+    public void CaptureKernelRoots(out ulong rootFrame, out ulong lowRootFrame)
+    {
+        rootFrame = _kernelCr3 & AddressMask;
+        lowRootFrame = rootFrame;
+    }
+
+    public ulong CreateUserRoot()
+    {
+        if (!_kernelHalfReady)
+        {
+            return 0;
+        }
+
+        ulong* root = (ulong*)PageAllocator.AllocPages(PageType.PageDirectory, 1, zero: true);
+        if (root is null)
+        {
+            return 0;
+        }
+
+        ulong* kernel = (ulong*)((_kernelCr3 & AddressMask) + AddressSpace.HhdmOffset);
+        for (int i = KernelStartIndex; i < TableEntries; i++)
+        {
+            root[i] = kernel[i] & ~User;
+        }
+
+        return PageAllocator.VirtualToPhysical((ulong)root);
+    }
+
+    public void ActivateUserRoot(ulong rootFrame)
+    {
+        X64CpuNative.SwitchCr3(rootFrame == 0 ? _kernelCr3 : rootFrame);
+    }
+
+    public void FreeUserRoot(ulong rootFrame)
+    {
+        UserAddressSpace.FreeTables(rootFrame, 4, KernelStartIndex, AddressMask, Owned);
+    }
+
+    public bool MapUserPage(ulong rootFrame, ulong va, ulong frame, PageFlags flags, bool owned)
+    {
+        if ((frame & ~AddressMask) != 0 || !TryEncodeFlags(flags, out ulong bits, out int patIndex))
+        {
+            return false;
+        }
+
+        ulong offset = AddressSpace.HhdmOffset;
+        ulong* directory = GetDirectory((ulong*)(rootFrame + offset), va, bits, offset);
+        ulong* table = directory is null ? null : GetOrCreateTable(directory + Index(va, 21), va, bits, offset);
+        ulong software = (owned ? Owned : 0) | ((flags & PageFlags.Device) != 0 ? Device : 0);
+        return table is not null &&
+            InstallLeaf(table + Index(va, 12), frame | bits | software | EncodePat(patIndex, large: false), va);
+    }
+
+    public bool QueryUserPage(ulong rootFrame, ulong va, out UserPageMapping mapping)
+    {
+        mapping = default;
+        ulong* leaf = FindUserLeaf(rootFrame, va);
+        if (leaf is null)
+        {
+            return false;
+        }
+
+        ulong entry = *leaf;
+        PageFlags flags = PageFlags.User;
+        if ((entry & Writable) != 0)
+        {
+            flags |= PageFlags.Writable;
+        }
+
+        if ((entry & NoExecute) == 0)
+        {
+            flags |= PageFlags.Executable;
+        }
+
+        int patIndex = (int)((entry >> 3) & 3) | (((entry & Large) != 0) ? 4 : 0);
+        byte type = (byte)(X64CpuNative.ReadMsr(PatMsr) >> (patIndex * 8));
+        flags |= (entry & Device) != 0 ? PageFlags.Device : type == 0 ? PageFlags.Uncached : PageFlags.Cacheable;
+        mapping = new UserPageMapping(PhysicalAddress.From(entry & AddressMask), flags, (entry & Owned) != 0);
+        return true;
+    }
+
+    public void UpdateUserPage(ulong rootFrame, ulong va, PageFlags? permissions)
+    {
+        ulong* leaf = FindUserLeaf(rootFrame, va);
+        ulong replacement = 0;
+        if (permissions is { } flags)
+        {
+            replacement = *leaf & ~(Writable | NoExecute);
+            replacement |= (flags & PageFlags.Writable) != 0 ? Writable : 0;
+            replacement |= (flags & PageFlags.Executable) == 0 ? NoExecute : 0;
+        }
+
+        *leaf = replacement;
+        X64CpuNative.InvalidatePage(va);
+    }
+
+    private static ulong* FindUserLeaf(ulong rootFrame, ulong va)
+    {
+        ulong offset = AddressSpace.HhdmOffset;
+        ulong* table = (ulong*)(rootFrame + offset);
+        for (int shift = 39; shift > 12; shift -= 9)
+        {
+            ulong entry = table[Index(va, shift)];
+            if ((entry & Present) == 0)
+            {
+                return null;
+            }
+
+            table = (ulong*)((entry & AddressMask) + offset);
+        }
+
+        ulong* leaf = table + Index(va, 12);
+        return (*leaf & Present) != 0 ? leaf : null;
+    }
 
     public void CaptureRoots(out ulong rootFrame, out ulong lowRootFrame)
     {

@@ -2,6 +2,7 @@
 // Used to add Device MMIO entries to Limine's HHDM page tables.
 
 .global _native_arm64_read_ttbr0_el1
+.global _native_arm64_switch_ttbr0_el1
 .global _native_arm64_read_ttbr1_el1
 .global _native_arm64_read_tcr_el1
 .global _native_arm64_write_tcr_el1
@@ -27,6 +28,18 @@ spare_l2_table:
 .balign 4
 _native_arm64_read_ttbr0_el1:
     mrs     x0, ttbr0_el1
+    ret
+
+// void _native_arm64_switch_ttbr0_el1(ulong root)
+// Reuse ASID zero for private roots. Invalidate the old regime before returning.
+.balign 4
+_native_arm64_switch_ttbr0_el1:
+    dsb     ishst
+    msr     ttbr0_el1, x0
+    isb
+    tlbi    vmalle1is
+    dsb     ish
+    isb
     ret
 
 // ulong _native_arm64_read_ttbr1_el1(void)

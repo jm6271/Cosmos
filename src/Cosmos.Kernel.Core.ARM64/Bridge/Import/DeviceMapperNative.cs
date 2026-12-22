@@ -8,6 +8,10 @@ internal static partial class DeviceMapperNative
     [SuppressGCTransition]
     public static partial ulong ReadTtbr0();
 
+    [LibraryImport("*", EntryPoint = "_native_arm64_switch_ttbr0_el1")]
+    [SuppressGCTransition]
+    public static partial void SwitchTtbr0(ulong value);
+
     [LibraryImport("*", EntryPoint = "_native_arm64_read_ttbr1_el1")]
     [SuppressGCTransition]
     public static partial ulong ReadTtbr1();

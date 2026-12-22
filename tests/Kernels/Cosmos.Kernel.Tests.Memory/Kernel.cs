@@ -14,9 +14,9 @@ public unsafe partial class Kernel : Sys.Kernel
 {
     /// <summary>Number of test cases registered with the TestRunner in BeforeRun.</summary>
 #if ARCH_ARM64
-    private const int ExpectedTestCount = 85;
+    private const int ExpectedTestCount = 89;
 #else
-    private const int ExpectedTestCount = 83;
+    private const int ExpectedTestCount = 87;
 #endif
 
     /// <summary>Expected argv length: argv[0] ("cosmos") plus the 3 args passed by limine.conf.</summary>
@@ -213,6 +213,10 @@ public unsafe partial class Kernel : Sys.Kernel
         TR.Run("Pager_RejectsNonCanonicalAddress", TestPagerRejectsNonCanonicalAddress);
         TR.Run("Pager_MapsAndRetriesWithoutReplacingLivePages", TestPagerMapsAndRetries);
         TR.Run("Pager_TranslatesBothEndsOfLargeMapping", TestPagerTranslatesLargeMapping);
+        TR.Run("Pager_IsolatedSpace_KernelHalfShared", TestIsolatedPagerSharesKernelHalf);
+        TR.Run("Pager_IsolatedSpace_ActivateRoundTrip", TestIsolatedPagerActivation);
+        TR.Run("Pager_IsolatedSpace_ProtectAndUnmap", TestIsolatedPagerProtectAndUnmap);
+        TR.Run("Pager_IsolatedSpace_DestroyReturnsPages", TestIsolatedPagerReclaimsOwnedFrames);
 #if ARCH_ARM64
         TR.Run("Arm64_HeapIsHigherHalf", TestArm64HeapIsHigherHalf);
         TR.Run("Arm64_CollectAndReadVirtioWithTtbr0Disabled", TestArm64CollectAndReadVirtioWithTtbr0Disabled);
