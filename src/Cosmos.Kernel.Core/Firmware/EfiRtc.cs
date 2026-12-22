@@ -7,12 +7,10 @@ using Cosmos.Kernel.Core.IO;
 namespace Cosmos.Kernel.Core.Firmware;
 
 /// <summary>
-/// Shared helper for reading wall-clock time via EFI Runtime Services GetTime().
-/// Works on any UEFI platform (x64 or ARM64) after ExitBootServices because
-/// EFI Runtime Services remain valid indefinitely. Limine never calls
-/// SetVirtualAddressMap, so the service pointers are physical addresses; they
-/// are reachable because the kernel declares no Limine base revision and
-/// revision 0 identity-maps every memory map region.
+/// Samples the wall clock during HAL initialization via EFI Runtime Services GetTime().
+/// Limine leaves the runtime services in physical mode. Read the clock while Limine's
+/// identity map is still active. The HAL keeps the resulting ticks and uses its hardware
+/// counter to advance the clock, so later reads can run without the firmware mappings.
 /// </summary>
 internal static class EfiRtc
 {
@@ -25,7 +23,7 @@ internal static class EfiRtc
     /// Attempts to read the current wall-clock time via EFI Runtime Services.
     /// Returns true and sets <paramref name="ticks"/> to DateTime ticks (UTC) on success.
     /// </summary>
-    public static unsafe bool TryGetTime(out long ticks)
+    public static unsafe bool TryReadBootTime(out long ticks)
     {
         ticks = 0;
 

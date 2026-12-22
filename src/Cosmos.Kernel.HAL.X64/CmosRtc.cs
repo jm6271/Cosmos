@@ -77,7 +77,7 @@ internal class CmosRtc
         BootTsc = X64CpuOps.ReadTSC();
 
         // Priority 1: EFI Runtime Services GetTime
-        if (EfiRtc.TryGetTime(out long efiTicks))
+        if (EfiRtc.TryReadBootTime(out long efiTicks))
         {
             BootTimeTicks = efiTicks;
             IsInitialized = true;

@@ -56,7 +56,24 @@ internal class ARM64PlatformInitializer : IPlatformInitializer
     public string PlatformName => "ARM64";
     public PlatformArchitecture Architecture => PlatformArchitecture.ARM64;
 
-    public IPortIO CreatePortIO() => new ARM64MemoryIO();
+    public IPortIO CreatePortIO()
+    {
+        if (CosmosFeatures.UARTEnabled)
+        {
+            if (DeviceMapper.EnsureMapped(Serial.Pl011PhysicalBase))
+            {
+                Serial.SetPl011VirtualBase(PhysToVirt(Serial.Pl011PhysicalBase));
+            }
+            else
+            {
+                Serial.WriteString("[ARM64HAL] Could not map the UART in TTBR1; disabling serial output\n");
+                Serial.SetPl011VirtualBase(0);
+            }
+        }
+
+        return new ARM64MemoryIO();
+    }
+
     public ICpuOps CreateCpuOps() => new ARM64CpuOps();
     public IPowerOps CreatePowerOps() => new ARM64PowerOps();
     public IInterruptController CreateInterruptController() => new ARM64InterruptController();
@@ -409,21 +426,10 @@ internal class ARM64PlatformInitializer : IPlatformInitializer
     /// <summary>
     /// The HHDM alias of a physical device address: the Device-memory
     /// mapping <see cref="DeviceMapper"/> installs lives under Limine's
-    /// higher-half offset, and the raw physical address would hit the
-    /// cacheable identity mapping. An address already at or above the
-    /// offset is returned as given. Any context.
+    /// higher-half offset. The caller must have mapped the physical address.
     /// </summary>
     /// <param name="phys">The physical address.</param>
-    private static ulong PhysToVirt(ulong phys)
-    {
-        ulong hhdmOffset = AddressSpace.HhdmOffset;
-        if (phys < hhdmOffset)
-        {
-            return phys + hhdmOffset;
-        }
-
-        return phys;
-    }
+    private static ulong PhysToVirt(ulong phys) => phys + AddressSpace.HhdmOffset;
 
     public TickSource? CreateTickSource()
     {

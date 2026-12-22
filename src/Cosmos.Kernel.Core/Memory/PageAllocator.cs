@@ -343,18 +343,7 @@ internal static unsafe class PageAllocator
                     ulong physStart = (ulong)entry->Base;
                     ulong physEnd = physStart + entry->Length;
 
-                    // ARM64 note: Check if higher-half mapping is enabled
-                    // If Limine already provides virtual addresses, don't add offset
-                    // x64 Limine uses higher-half, ARM64 might use direct mapping
-                    ulong virtualStart;
-#if ARCH_ARM64
-                    // ARM64: Use physical addresses directly (identity mapping)
-                    virtualStart = physStart;
-                    Serial.WriteString("[PageAllocator] ARM64: Using identity mapping (phys == virt)\n");
-#else
-                    // x64: Use higher-half mapping
-                    virtualStart = physStart + DefaultHhdmOffset;
-#endif
+                    ulong virtualStart = physStart + AddressSpace.HhdmOffset;
                     ulong entrySize = entry->Length;
 
                     Serial.WriteString("[PageAllocator] Evaluating region: phys 0x");

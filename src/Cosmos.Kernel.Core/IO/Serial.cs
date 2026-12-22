@@ -44,7 +44,12 @@ internal static class Serial
     #region ARM64 PL011 UART Constants
 
     // PL011 UART0 base address (QEMU virt machine)
-    private const ulong PL011_BASE = 0x09000000;
+    internal const ulong Pl011PhysicalBase = 0x09000000;
+
+    // Early bootstrap uses Limine's identity map until the HAL maps the UART as Device memory.
+    private static ulong s_pl011Base = Pl011PhysicalBase;
+
+    internal static void SetPl011VirtualBase(ulong address) => s_pl011Base = address;
 
     // Register offsets from base
     private const ulong PL011_DR = 0x00;         // Data Register
@@ -145,12 +150,18 @@ internal static class Serial
         if (CosmosFeatures.UARTEnabled)
         {
 #if ARCH_ARM64
+            ulong uart = s_pl011Base;
+            if (uart == 0)
+            {
+                return;
+            }
+
             // PL011: Wait until TX FIFO is not full
-            while ((Native.MMIO.Read32(PL011_BASE + PL011_FR) & FR_TXFF) != 0)
+            while ((Native.MMIO.Read32(uart + PL011_FR) & FR_TXFF) != 0)
             {
                 ;
             }
-            Native.MMIO.Write8(PL011_BASE + PL011_DR, value);
+            Native.MMIO.Write8(uart + PL011_DR, value);
 #else
             // 16550: Wait for transmit buffer to be empty
             while ((Native.IO.Read8(COM1_BASE + REG_LSR) & LSR_TX_EMPTY) == 0)
@@ -173,22 +184,27 @@ internal static class Serial
         {
 #if ARCH_ARM64
             // === PL011 UART Initialization ===
+            ulong uart = s_pl011Base;
+            if (uart == 0)
+            {
+                return;
+            }
 
             // Disable UART before configuration
-            Native.MMIO.Write32(PL011_BASE + PL011_CR, 0);
+            Native.MMIO.Write32(uart + PL011_CR, 0);
 
             // Clear all interrupt masks
-            Native.MMIO.Write32(PL011_BASE + PL011_IMSC, 0);
+            Native.MMIO.Write32(uart + PL011_IMSC, 0);
 
             // Set baud rate to 115200 (24MHz clock)
-            Native.MMIO.Write32(PL011_BASE + PL011_IBRD, PL011_IBRD_115200);
-            Native.MMIO.Write32(PL011_BASE + PL011_FBRD, PL011_FBRD_115200);
+            Native.MMIO.Write32(uart + PL011_IBRD, PL011_IBRD_115200);
+            Native.MMIO.Write32(uart + PL011_FBRD, PL011_FBRD_115200);
 
             // Configure: 8 data bits, FIFO enabled
-            Native.MMIO.Write32(PL011_BASE + PL011_LCR_H, LCR_H_FEN | LCR_H_WLEN_8);
+            Native.MMIO.Write32(uart + PL011_LCR_H, LCR_H_FEN | LCR_H_WLEN_8);
 
             // Enable UART, TX, and RX
-            Native.MMIO.Write32(PL011_BASE + PL011_CR, CR_UARTEN | CR_TXE | CR_RXE);
+            Native.MMIO.Write32(uart + PL011_CR, CR_UARTEN | CR_TXE | CR_RXE);
 #else
             // === 16550 UART Initialization ===
 

@@ -73,7 +73,7 @@ internal class PL031Rtc
         Serial.Write(" Hz\n");
 
         // Priority 1: EFI Runtime Services GetTime (works on real UEFI hardware)
-        if (EfiRtc.TryGetTime(out long efiTicks))
+        if (EfiRtc.TryReadBootTime(out long efiTicks))
         {
             BootTimeTicks = efiTicks;
             IsAvailable = true;
@@ -147,7 +147,7 @@ internal class PL031Rtc
         }
 
         // Priority 3: PL031 MMIO RTC (QEMU virt only, skipped on real hardware)
-        if (GICv3.IsMmioAvailable)
+        if (GICv3.IsMmioAvailable && DeviceMapper.EnsureMapped(PL031_BASE_PHYS))
         {
             ulong pl031Virt = PL031_BASE_PHYS + AddressSpace.HhdmOffset;
 

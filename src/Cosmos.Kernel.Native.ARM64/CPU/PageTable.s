@@ -4,6 +4,7 @@
 .global _native_arm64_read_ttbr0_el1
 .global _native_arm64_read_ttbr1_el1
 .global _native_arm64_read_tcr_el1
+.global _native_arm64_write_tcr_el1
 .global _native_arm64_read_mair_el1
 .global _native_arm64_tlbi_vale1
 .global _native_arm64_tlbi_all
@@ -22,9 +23,7 @@ spare_l2_table:
 .section .text
 
 // ulong _native_arm64_read_ttbr0_el1(void)
-// Lower-half translation table root. The kernel heap is identity-mapped, so
-// every heap pointer is a low-half VA served by this table; reading TTBR1
-// alone makes the whole heap untranslatable.
+// Lower-half translation table root, including Limine's boot-time identity mappings.
 .balign 4
 _native_arm64_read_ttbr0_el1:
     mrs     x0, ttbr0_el1
@@ -44,6 +43,18 @@ _native_arm64_read_ttbr1_el1:
 .balign 4
 _native_arm64_read_tcr_el1:
     mrs     x0, tcr_el1
+    ret
+
+// void _native_arm64_write_tcr_el1(ulong value)
+// Invalidate cached translations after a change to the translation regime.
+.balign 4
+_native_arm64_write_tcr_el1:
+    dsb     sy
+    msr     tcr_el1, x0
+    isb
+    tlbi    vmalle1is
+    dsb     ish
+    isb
     ret
 
 // ulong _native_arm64_read_mair_el1(void)

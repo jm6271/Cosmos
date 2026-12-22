@@ -12,7 +12,7 @@ namespace Cosmos.Kernel.Core.ARM64.Cpu;
 public static class GICv2
 {
     /// <summary>Default GICC (CPU interface) base address on the QEMU virt machine.</summary>
-    private const ulong QemuVirtGiccBase = 0x08010000;
+    internal const ulong QemuVirtGiccBase = 0x08010000;
 
     // Default QEMU virt machine GIC base addresses (overridable via Configure)
     private static ulong s_gicDistBase = GIC.QemuVirtGicdBase;

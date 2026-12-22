@@ -6,6 +6,11 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 
+  <!-- The ARM64 TTBR0 test reads a virtio block device while handling interrupts. -->
+  <ItemGroup>
+    <CosmosTestProfile Include="virtio-pci" />
+  </ItemGroup>
+
   <!-- Core kernel packages (using project references for development) -->
   <ItemGroup>
     <ProjectReference Include="../../../src/Cosmos.Kernel/Cosmos.Kernel.csproj" />

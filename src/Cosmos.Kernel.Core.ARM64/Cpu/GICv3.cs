@@ -16,7 +16,7 @@ namespace Cosmos.Kernel.Core.ARM64.Cpu;
 public static class GICv3
 {
     /// <summary>Default GICR (redistributor) base address on the QEMU virt machine.</summary>
-    private const ulong QemuVirtGicrBase = 0x080A0000;
+    internal const ulong QemuVirtGicrBase = 0x080A0000;
 
     // Default QEMU virt machine GICv3 base addresses (overridable via Configure)
     private static ulong s_gicDistBase = GIC.QemuVirtGicdBase;

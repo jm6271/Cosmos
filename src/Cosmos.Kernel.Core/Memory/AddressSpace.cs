@@ -11,14 +11,14 @@ namespace Cosmos.Kernel.Core.Memory;
 internal static class AddressSpace
 {
     /// <summary>
-    /// Lowest canonical higher-half address (48-bit virtual addressing) — the start of
-    /// kernel space. The kernel image is above this bound on every architecture, and so is
-    /// the heap on x64, where Limine places the Higher Half Direct Map at this offset by
-    /// default (see <see cref="PageAllocator.DefaultHhdmOffset"/>). It is no bound for a
-    /// pointer into the heap in general: on ARM64 the heap is at its physical addresses,
-    /// below it.
+    /// Start of the 48-bit kernel address range for this architecture.
+    /// ARM64 TTBR1 supplies the high bits independently of bit 47.
     /// </summary>
+#if ARCH_ARM64
+    public const ulong KernelSpaceStart = 0xFFFF000000000000UL;
+#else
     public const ulong KernelSpaceStart = 0xFFFF800000000000UL;
+#endif
 
     /// <summary>
     /// Bits that are sign-extended in a 48-bit canonical virtual address (bits [63:48]).

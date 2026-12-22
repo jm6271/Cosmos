@@ -1,6 +1,5 @@
 // This code is licensed under the BSD 3-Clause license (see LICENSE for details)
 
-using Cosmos.Kernel.Boot.Limine;
 using Cosmos.Kernel.Core.CPU;
 using Cosmos.Kernel.Core.IO;
 using Cosmos.Kernel.Core.Memory;
@@ -54,31 +53,9 @@ public static class GIC
     private static ulong s_distBase;
 
     /// <summary>
-    /// Translates a physical address to a virtual address using Limine's HHDM offset.
-    /// MMIO and ACPI physical addresses must go through this to be dereferenceable.
-    /// If the address is already in the higher half, it's returned as-is.
+    /// Gets the TTBR1 alias of a physical device address. Zero denotes an absent device.
     /// </summary>
-    private static unsafe ulong PhysToVirt(ulong phys)
-    {
-        if (phys == 0)
-        {
-            return 0;
-        }
-
-        ulong hhdmOffset = 0;
-        if (Limine.HHDM.Response != null)
-        {
-            hhdmOffset = Limine.HHDM.Response->Offset;
-        }
-
-        // Already virtual (above HHDM)?
-        if (hhdmOffset != 0 && phys >= hhdmOffset)
-        {
-            return phys;
-        }
-
-        return phys + hhdmOffset;
-    }
+    private static ulong PhysToVirt(ulong phys) => phys == 0 ? 0 : phys + AddressSpace.HhdmOffset;
 
     /// <summary>
     /// Whether the GIC has been initialized.
@@ -122,11 +99,7 @@ public static class GIC
         // WB cacheable, and dereferencing raw physical only appears to work
         // because QEMU TCG ignores memory attributes. Addresses programmed
         // INTO the hardware (GITS_TRANSLATER MSI doorbell, MAPC RDbase)
-        // remain physical, so both spaces are passed explicitly. On the
-        // ACPI path CurrentCpuRdBase is already the HHDM alias (Configure
-        // received PhysToVirt bases) and VirtualToPhysical recovers the
-        // physical; on the legacy no-ACPI fallback it is a raw identity
-        // address, which VirtualToPhysical passes through unchanged.
+        // remain physical, so both spaces are passed explicitly.
         ulong rdVirt = GICv3.CurrentCpuRdBase;
         ulong rdPhys = PageAllocator.VirtualToPhysical(rdVirt);
 
@@ -237,7 +210,9 @@ public static class GIC
             {
                 // GICv2 but no GICC in MADT - try with MMIO
                 DeviceMapper.EnsureMapped(acpiGic->DistBase);
+                DeviceMapper.EnsureMapped(GICv2.QemuVirtGiccBase);
                 Serial.Write("[GIC] ACPI: GICv2 detected (no GICC in MADT)\n");
+                GICv2.Configure(PhysToVirt(acpiGic->DistBase), PhysToVirt(GICv2.QemuVirtGiccBase));
                 GICv2.Initialize();
             }
 
@@ -260,11 +235,15 @@ public static class GIC
         if (s_isV3)
         {
             Serial.Write("[GIC] Detected GICv3\n");
+            DeviceMapper.EnsureMapped(GICv3.QemuVirtGicrBase);
+            GICv3.Configure(s_distBase, PhysToVirt(GICv3.QemuVirtGicrBase));
             GICv3.Initialize();
         }
         else
         {
             Serial.Write("[GIC] Detected GICv2\n");
+            DeviceMapper.EnsureMapped(GICv2.QemuVirtGiccBase);
+            GICv2.Configure(s_distBase, PhysToVirt(GICv2.QemuVirtGiccBase));
             GICv2.Initialize();
         }
 

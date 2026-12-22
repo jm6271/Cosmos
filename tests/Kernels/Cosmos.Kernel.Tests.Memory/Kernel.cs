@@ -13,7 +13,11 @@ namespace Cosmos.Kernel.Tests.Memory;
 public unsafe partial class Kernel : Sys.Kernel
 {
     /// <summary>Number of test cases registered with the TestRunner in BeforeRun.</summary>
+#if ARCH_ARM64
+    private const int ExpectedTestCount = 85;
+#else
     private const int ExpectedTestCount = 83;
+#endif
 
     /// <summary>Expected argv length: argv[0] ("cosmos") plus the 3 args passed by limine.conf.</summary>
     private const int ExpectedArgvLength = 4;
@@ -209,6 +213,10 @@ public unsafe partial class Kernel : Sys.Kernel
         TR.Run("Pager_RejectsNonCanonicalAddress", TestPagerRejectsNonCanonicalAddress);
         TR.Run("Pager_MapsAndRetriesWithoutReplacingLivePages", TestPagerMapsAndRetries);
         TR.Run("Pager_TranslatesBothEndsOfLargeMapping", TestPagerTranslatesLargeMapping);
+#if ARCH_ARM64
+        TR.Run("Arm64_HeapIsHigherHalf", TestArm64HeapIsHigherHalf);
+        TR.Run("Arm64_CollectAndReadVirtioWithTtbr0Disabled", TestArm64CollectAndReadVirtioWithTtbr0Disabled);
+#endif
 
         // The per-type page counts the live-debug snapshot reads from the timer tick.
         TR.Run("PageAllocator_PageCounts_MatchTheRat", TestPageCountsMatchTheRat);
@@ -1286,7 +1294,9 @@ public unsafe partial class Kernel : Sys.Kernel
     private static void TestCmdlineArgCount()
     {
         string[] args = Environment.GetCommandLineArgs();
-        Assert.Equal(ExpectedArgvLength, args.Length, "Cmdline: argv0 + 3 parsed args");
+        string profile = TR.ProfileName;
+        int expectedLength = string.IsNullOrEmpty(profile) ? ExpectedArgvLength : ExpectedArgvLength + 2;
+        Assert.Equal(expectedLength, args.Length, "Cmdline: argv0, three boot args, and optional runner profile and skip args");
     }
 
     private static void TestCmdlineArgv0()
@@ -1323,11 +1333,7 @@ public unsafe partial class Kernel : Sys.Kernel
             ? Cosmos.Kernel.Boot.Limine.Limine.HHDM.Response->Offset
             : 0;
 
-    // On x64 the allocator hands out HHDM aliases (RamStart = HHDM + phys)
-    // and translation is exact offset subtraction; on arm64 the heap lives
-    // in the identity-mapped low range and the same call must pass through
-    // unchanged. Pin the translation contract for whichever space the
-    // allocator actually uses on this arch.
+    // Both architectures allocate from the bootloader's direct map.
     private static unsafe void TestV2PHhdmAliasTranslates()
     {
         ulong hhdm = HhdmOffset();
@@ -1336,18 +1342,17 @@ public unsafe partial class Kernel : Sys.Kernel
         void* page = PageAllocator.AllocPages(PageType.Unmanaged, 1, zero: true);
         Assert.True(page != null, "page allocation must succeed");
 
-        ulong va = (ulong)page;
-        ulong phys = PageAllocator.VirtualToPhysical(va);
-        if (va >= hhdm)
+        try
         {
+            ulong va = (ulong)page;
+            ulong phys = PageAllocator.VirtualToPhysical(va);
+            Assert.True(va >= hhdm, "Allocator pages must be higher-half aliases");
             Assert.True(phys == va - hhdm, "HHDM alias must translate by exact offset subtraction");
         }
-        else
+        finally
         {
-            Assert.True(phys == va, "identity-space allocation must pass through unchanged");
+            PageAllocator.Free(page);
         }
-
-        PageAllocator.Free(page);
     }
 
     // Values below the HHDM base look already-physical and must pass

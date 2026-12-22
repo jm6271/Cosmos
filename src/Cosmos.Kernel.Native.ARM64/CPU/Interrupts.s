@@ -6,6 +6,14 @@
 
 .extern __managed__irq
 
+// Boot CPU's EL1t exception stack. Scheduled EL1h threads take their
+// exceptions on their own stacks.
+.section .bss
+.balign 16
+boot_exception_stack:
+    .space 65536
+boot_exception_stack_top:
+
 // ============================================================================
 // Exception Vector Table - must be 2KB aligned for VBAR_EL1
 // Each entry is 0x80 (128) bytes
@@ -357,6 +365,16 @@ __new_thread_start:
 // ============================================================================
 .balign 4
 _native_arm64_init_exception_vectors:
+    // Limine enters in EL1t with a high SP_EL0 and may leave SP_EL1 low.
+    // Install a kernel-owned SP_EL1 without disturbing the active stack.
+    mrs     x1, spsel
+    cbnz    x1, 1f
+    adrp    x0, boot_exception_stack_top
+    add     x0, x0, :lo12:boot_exception_stack_top
+    msr     spsel, #1
+    mov     sp, x0
+    msr     spsel, #0
+1:
     adrp    x0, _native_arm64_exception_vectors
     add     x0, x0, :lo12:_native_arm64_exception_vectors
     msr     vbar_el1, x0
