@@ -10,8 +10,8 @@ namespace Cosmos.Kernel.Core.Scheduler;
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 internal unsafe struct ThreadContext
 {
-    // XMM registers (256 bytes) - SSE/SIMD state
-    public fixed byte Xmm[256];
+    public const int FloatingPointSize = 512;
+    private fixed byte FloatingPoint[FloatingPointSize]; // FXSAVE64 image
 
     // General purpose registers (pushed in reverse order)
     public ulong R15;
@@ -39,18 +39,20 @@ internal unsafe struct ThreadContext
     public ulong TempRcx;
 
     // CPU interrupt frame / Thread entry point setup
-    // For resumed threads: RIP, CS, RFLAGS come from iretq
-    // For new threads: RIP = entry point, RFLAGS = initial flags, RSP = thread stack
+    // iretq restores these fields for resumed threads and for first user entry.
+    // First kernel entry loads RSP and RFLAGS, then jumps to RIP.
     public ulong Rip;     // Return address / entry point
     public ulong Cs;      // Code segment
     public ulong Rflags;  // Flags register
-    public ulong Rsp;     // Stack pointer for new threads (loaded before jump)
-    public ulong Ss;      // Unused (kept for alignment)
+    public ulong Rsp;     // Saved or initial stack pointer
+    public ulong Ss;      // Stack segment
+
+    internal readonly bool ReturnsToUser => (Cs & 3) == 3;
 
     /// <summary>
     /// Size of the complete context in bytes.
     /// </summary>
-    public const int Size = 256 + (15 * 8) + (3 * 8) + 8 + (5 * 8);  // XMM + GPRs + info + temp + full CPU frame
+    public const int Size = FloatingPointSize + (15 * 8) + (4 * 8) + (5 * 8);
 
     /// <summary>
     /// Sets up initial context for a new thread.
@@ -83,13 +85,19 @@ internal unsafe struct ThreadContext
         // Set RBP to 0 (clean frame pointer for new thread)
         Rbp = 0;
 
-        // XMM registers are zeroed by default (uninitialized)
-        fixed (byte* xmm = Xmm)
+        fixed (byte* fp = FloatingPoint)
         {
-            for (int i = 0; i < 256; i++)
-            {
-                xmm[i] = 0;
-            }
+            new Span<byte>(fp, FloatingPointSize).Clear();
+            *(ushort*)fp = 0x037F;       // x87 control word
+            *(uint*)(fp + 24) = 0x1F80; // MXCSR
         }
+    }
+
+    internal void InitializeUser(nuint entryPoint, nuint stackTop)
+    {
+        // Selectors match the kernel-owned GDT in Interrupts.s.
+        Initialize(entryPoint, codeSegment: 0x23, stackTop: stackTop);
+        Ss = 0x1B;
+        Rsp = stackTop;
     }
 }

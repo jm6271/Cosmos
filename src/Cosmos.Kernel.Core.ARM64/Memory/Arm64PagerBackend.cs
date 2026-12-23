@@ -83,6 +83,11 @@ internal sealed unsafe class Arm64PagerBackend : IPagerBackend
             }
         }
 
+        if (owned && (flags & PageFlags.Executable) != 0)
+        {
+            DeviceMapperNative.SyncUserCodePage(frame + offset);
+        }
+
         return InstallLeaf(table + Index(va, 12), frame | bits | TableOrPage | (owned ? Owned : 0), va);
     }
 
@@ -124,6 +129,11 @@ internal sealed unsafe class Arm64PagerBackend : IPagerBackend
 
         if (permissions is { } flags)
         {
+            if ((old & Owned) != 0 && (flags & PageFlags.Executable) != 0)
+            {
+                DeviceMapperNative.SyncUserCodePage((old & AddressMask) + AddressSpace.HhdmOffset);
+            }
+
             ulong replacement = old & ~(ReadOnly | UserExecuteNever);
             replacement |= (flags & PageFlags.Writable) == 0 ? ReadOnly : 0;
             replacement |= (flags & PageFlags.Executable) == 0 ? UserExecuteNever : 0;

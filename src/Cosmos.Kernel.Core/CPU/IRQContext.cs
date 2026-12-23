@@ -91,6 +91,8 @@ internal struct IRQContext
     public ulong cpu_flags;
     /// <summary>Fault address for data/instruction aborts (FAR_EL1).</summary>
     public ulong fault_address;
+
+    internal readonly bool FromUser => (spsr & 0x1F) == 0;
 }
 
 #else
@@ -157,6 +159,8 @@ internal struct IRQContext
     public ulong rsp;
     /// <summary>Stack segment selector.</summary>
     public ulong ss;
+
+    internal readonly bool FromUser => (cs & 3) == 3;
 }
 
 #endif

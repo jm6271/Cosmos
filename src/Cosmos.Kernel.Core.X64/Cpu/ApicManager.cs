@@ -46,6 +46,10 @@ public static class ApicManager
 
         Serial.Write("[ApicManager] Initializing Local APIC...\n");
         LocalApic.Initialize(localApicBase);
+        if (!LocalApic.IsInitialized)
+        {
+            return;
+        }
 
         Serial.Write("[ApicManager] Calibrating LAPIC timer...\n");
         LocalApic.CalibrateTimer();

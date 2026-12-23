@@ -4,9 +4,9 @@ namespace Cosmos.Kernel.Core.X64.Bridge;
 
 internal static unsafe partial class IdtNative
 {
-    [LibraryImport("*", EntryPoint = "_native_x64_load_idt")]
+    [LibraryImport("*", EntryPoint = "_native_x64_init_interrupt_tables")]
     [SuppressGCTransition]
-    public static partial void LoadIdt(void* ptr);
+    public static partial void InitInterruptTables(void* idt, void* cpuTables);
 
     [LibraryImport("*", EntryPoint = "_native_x64_get_code_selector")]
     [SuppressGCTransition]

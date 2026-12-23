@@ -169,6 +169,13 @@ internal static unsafe partial class GarbageCollector
         }
 
         Scheduler.ThreadContext* ctx = thread.GetContext();
+        if (thread.UserSpace is not null && ctx != null && ctx->ReturnsToUser)
+        {
+            // The outermost exception frame is at the kernel stack top.
+            // Its saved user registers and stack cannot hold managed roots.
+            return;
+        }
+
         if (ctx != null)
         {
 #if ARCH_ARM64

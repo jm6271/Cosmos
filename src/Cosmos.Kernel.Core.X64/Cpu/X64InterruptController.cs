@@ -23,8 +23,8 @@ internal class X64InterruptController : IInterruptController
     /// <summary>Page-fault exception vector (#PF, SDM 3A §6.15).</summary>
     private const ulong PageFaultVector = 14;
 
-    /// <summary>Size in bytes of the XMM save area the asm stub pushes below the IRQContext. Internal: shared with the LAPIC timer handler's RSP derivation.</summary>
-    internal const int XmmSaveAreaSizeBytes = 256;
+    /// <summary>Floating-point save area below the IRQContext, shared with the LAPIC timer.</summary>
+    internal const int FloatingPointSaveAreaBytes = ThreadContext.FloatingPointSize;
 
     /// <summary>
     /// The vector of the scheduler's self-IPI (<see cref="TryRaiseReschedule"/>):
@@ -92,6 +92,27 @@ internal class X64InterruptController : IInterruptController
 
     public unsafe void Dispatch(ref IRQContext ctx)
     {
+        if (ctx.interrupt <= MaxCpuExceptionVector)
+        {
+            // NMI, double fault and machine check use IST and stay on the kernel fault path.
+            if (ctx.FromUser && ctx.interrupt is not (2 or 8 or 18))
+            {
+                ulong error = HasErrorCode(ctx.interrupt) ? Bridge.IdtNative.GetLastErrorCode() : 0;
+                UserThread.TerminateFromFault(new(ctx.interrupt, error, ctx.rip,
+                    ctx.interrupt == PageFaultVector ? ctx.fault_address : 0),
+                    (nuint)Unsafe.AsPointer(ref ctx) - FloatingPointSaveAreaBytes);
+                return;
+            }
+
+            const ulong ReservedOrInstruction = (1 << 3) | (1 << 4);
+            if (!ctx.FromUser && ctx.interrupt == PageFaultVector &&
+                (Bridge.IdtNative.GetLastErrorCode() & ReservedOrInstruction) == 0 &&
+                UserAccessFixup.TryRecover(ctx.fault_address, ref ctx.rip))
+            {
+                return;
+            }
+        }
+
         InterruptManager.IrqDelegate?[]? handlers = InterruptManager.s_irqHandlers;
         if (handlers != null && ctx.interrupt < (ulong)handlers.Length)
         {
@@ -113,9 +134,8 @@ internal class X64InterruptController : IInterruptController
                     // the common asm stub applies the staged context switch on
                     // every interrupt exit, not just timer ticks. Same RSP
                     // derivation (and kernel-space sanity check) as the LAPIC
-                    // timer handler: the saved context sits 256 bytes (XMM
-                    // save area) below the IRQContext.
-                    nuint currentRsp = (nuint)Unsafe.AsPointer(ref ctx) - XmmSaveAreaSizeBytes;
+                    // timer handler: the floating-point save area sits below the IRQContext.
+                    nuint currentRsp = (nuint)Unsafe.AsPointer(ref ctx) - FloatingPointSaveAreaBytes;
                     if ((currentRsp & AddressSpace.KernelSpaceCanonicalMask) == AddressSpace.KernelSpaceCanonicalMask)
                     {
                         SchedulerManager.ReschedulePendingFromIrq(LocalApic.GetId(), currentRsp);

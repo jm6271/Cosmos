@@ -34,12 +34,17 @@ internal unsafe struct ThreadContext
     public ulong CpuFlags;  // ESR_EL1
     public ulong Far;       // FAR_EL1
 
+    private ulong TpidrEl0;
+    private ulong Fpcr;
+    private ulong Fpsr;
+
+    internal readonly bool ReturnsToUser => (Spsr & 0x1F) == 0;
+
     /// <summary>
     /// Size of the complete context in bytes.
-    /// NEON (512) + GPRs (248) + SP (8) + ELR (8) + SPSR (8) + interrupt (8) + cpu_flags (8) + far (8) = 808 bytes
-    /// Rounded to 816 for alignment (matches interrupt handler)
+    /// NEON (512), IRQContext (296), TPIDR_EL0/FPCR/FPSR (24) and vector scratch (16).
     /// </summary>
-    public const int Size = 816;
+    public const int Size = 848;
 
     /// <summary>
     /// Offset of IRQContext within the full context (after NEON registers).
@@ -85,5 +90,12 @@ internal unsafe struct ThreadContext
         Interrupt = 0;
         CpuFlags = 0;
         Far = 0;
+        TpidrEl0 = Fpcr = Fpsr = 0;
+    }
+
+    internal void InitializeUser(nuint entryPoint, nuint stackTop)
+    {
+        Initialize(entryPoint, 0, stackTop: stackTop);
+        Spsr = 0x340; // EL0t, with IRQ enabled.
     }
 }

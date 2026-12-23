@@ -262,13 +262,106 @@
 
 .text
 
-// void lidt_native(IdtPointer* ptr)
-.global _native_x64_load_idt
-_native_x64_load_idt:
+// void _native_x64_init_interrupt_tables(IdtPointer* idt, void* cpuTables)
+// cpuTables points to a zeroed page for the GDT/TSS followed by three 16 KiB IST stacks.
+.global _native_x64_init_interrupt_tables
+_native_x64_init_interrupt_tables:
     cli
+    movabs rax, 0x00af9a000000ffff // 0x08: ring 0 code
+    mov [rsi + 8], rax
+    movabs rax, 0x00cf92000000ffff // 0x10: ring 0 data
+    mov [rsi + 16], rax
+    movabs rax, 0x00cff2000000ffff // 0x18: ring 3 data
+    mov [rsi + 24], rax
+    movabs rax, 0x00affa000000ffff // 0x20: ring 3 code
+    mov [rsi + 32], rax
+
+    lea rax, [rsi + 64] // 0x28: 16-byte TSS descriptor
+    mov word ptr [rsi + 40], 103
+    mov word ptr [rsi + 42], ax
+    shr rax, 16
+    mov byte ptr [rsi + 44], al
+    mov byte ptr [rsi + 45], 0x89
+    mov byte ptr [rsi + 47], ah
+    shr rax, 16
+    mov dword ptr [rsi + 48], eax
+
+    lea rax, [rsi + 4096 + 16384]
+    mov [rsi + 64 + 36], rax // IST1 (#DF)
+    add rax, 16384
+    mov [rsi + 64 + 44], rax // IST2 (NMI)
+    add rax, 16384
+    mov [rsi + 64 + 52], rax // IST3 (#MC)
+    mov word ptr [rsi + 64 + 102], 104 // no user I/O bitmap
+
+    sub rsp, 16
+    mov word ptr [rsp], 55
+    mov [rsp + 2], rsi
+    lgdt [rsp]
+    add rsp, 16
+    push 0x08
+    lea rax, [rip + .Lkernel_cs]
+    push rax
+    retfq
+.Lkernel_cs:
+    mov ax, 0x10
+    mov ss, ax
+    mov ds, ax
+    mov es, ax
+    xor eax, eax
+    lldt ax
+    mov fs, ax
+    mov gs, ax
+    mov ax, 0x28
+    ltr ax
     lidt [rdi]
+
+    // Neither the runtime nor this entry path uses FS/GS for CPU-local data.
+    // Keep the bases neutral and reserve them for the future per-CPU ABI.
+    mov rax, cr4
+    and rax, ~((1 << 16) | (1 << 18)) // FSGSBASE and OSXSAVE (FXSAVE-only contexts)
+    mov cr4, rax
+    xor eax, eax
+    xor edx, edx
+    mov ecx, 0xc0000100 // IA32_FS_BASE
+    wrmsr
+    inc ecx            // IA32_GS_BASE
+    wrmsr
+    inc ecx            // IA32_KERNEL_GS_BASE
+    wrmsr
+
+    // Phase 2 exposes no fast system-call entry points.
+    mov ecx, 0xc0000080 // IA32_EFER
+    rdmsr
+    and eax, ~((1 << 0) | (1 << 14)) // SCE and FFXSR
+    wrmsr
+    push rbx
+    mov eax, 1
+    cpuid
+    pop rbx
+    bt edx, 11         // SEP (SYSENTER/SYSEXIT)
+    jnc .Linterrupt_tables_ready
+    mov ecx, 0x174     // IA32_SYSENTER_CS
+    xor eax, eax
+    xor edx, edx
+    wrmsr
+.Linterrupt_tables_ready:
     sti
     ret
+
+// Find this CPU's TSS through GDTR, independent of the FS/GS ABI.
+.global _native_x64_set_kernel_entry_stack
+_native_x64_set_kernel_entry_stack:
+    sub rsp, 16
+    sgdt [rsp]
+    mov rax, [rsp + 2]
+    add rsp, 16
+    mov [rax + 64 + 4], rdi // TSS.RSP0
+    ret
+
+.balign 4
+.Lkernel_mxcsr:
+    .long 0x1f80
 
 // uint64_t _native_x64_get_code_selector()
 // Returns the current CS (code segment selector) value
@@ -336,10 +429,6 @@ _context_switch_target_rsp: .zero 8
 // NEW threads need RSP loaded from context, RESUMED threads use iretq
 .global _context_switch_is_new_thread
 _context_switch_is_new_thread: .zero 8
-
-// Temporary storage for is_new_thread flag during restore
-// Used to avoid destroying RAX when checking if this is a new thread
-_temp_is_new_thread: .zero 8
 
 // Error code stashed by the error-code exception stubs before they unify
 // the stack frame with the no-error-code vectors
@@ -631,11 +720,11 @@ irq\n\()_stub:
     pop qword ptr [rip + _irq_last_error_code]
     .endif
     // === SAVE CONTEXT ===
-    // CPU pushes: RIP, CS, RFLAGS (and RSP, SS if privilege change)
+    // In 64-bit mode the CPU always pushes RIP, CS, RFLAGS, RSP and SS.
     // Stack at entry: [RSP] = RIP, [RSP+8] = CS, [RSP+16] = RFLAGS
     //
     // ThreadContext struct layout (low to high address):
-    //   XMM[256], R15..RAX (15 regs), Interrupt, CpuFlags, Cr2, TempRcx, RIP, CS, RFLAGS, [RSP, SS]
+    //   FXSAVE[512], R15..RAX (15 regs), Interrupt, CpuFlags, Cr2, TempRcx, RIP, CS, RFLAGS, [RSP, SS]
     //
     // Strategy: Save all GPRs first, then compute and insert context info
 
@@ -726,27 +815,14 @@ irq\n\()_stub:
     // [rsp+120..151] = Interrupt, CpuFlags, Cr2, TempRcx (32 bytes)
     // [rsp+152..] = RIP, CS, RFLAGS (CPU frame)
 
-    // Save XMM registers (SSE/SIMD state) - 16 registers * 16 bytes = 256 bytes
-    sub rsp, 256
-    movdqu [rsp + 0], xmm0
-    movdqu [rsp + 16], xmm1
-    movdqu [rsp + 32], xmm2
-    movdqu [rsp + 48], xmm3
-    movdqu [rsp + 64], xmm4
-    movdqu [rsp + 80], xmm5
-    movdqu [rsp + 96], xmm6
-    movdqu [rsp + 112], xmm7
-    movdqu [rsp + 128], xmm8
-    movdqu [rsp + 144], xmm9
-    movdqu [rsp + 160], xmm10
-    movdqu [rsp + 176], xmm11
-    movdqu [rsp + 192], xmm12
-    movdqu [rsp + 208], xmm13
-    movdqu [rsp + 224], xmm14
-    movdqu [rsp + 240], xmm15
+    // The hardware aligns RSP before pushing the frame. Save x87, MXCSR and SSE.
+    sub rsp, 512
+    fxsave64 [rsp]
+    fninit
+    ldmxcsr [rip + .Lkernel_mxcsr]
+    cld                         // User RFLAGS may have DF set.
 
-    // === CALL HANDLER ===
-    lea rdi, [rsp + 256]
+    lea rdi, [rsp + 512]
     call __managed__irq
 
     // === CHECK FOR CONTEXT SWITCH ===
@@ -765,40 +841,12 @@ irq\n\()_stub:
     // Switch stack
     mov rsp, rax
 
-    // Store flag in a location we can read after GPR restore
-    // Use the TempRcx slot in the context (offset 400 from start, or after GPRs+info)
-    // After XMM restore: rsp points to GPRs
-    // GPRs = 120 bytes, then info section starts
-    // Interrupt(8) + CpuFlags(8) + Cr2(8) + TempRcx(8)
-    // So TempRcx is at offset 256 + 120 + 24 = 400 from original RSP
-    // Or from current RSP (pointing to XMM): 120 + 24 = 144 bytes after XMM area
-    mov [rsp + 256 + 120 + 24], rdx  // Store in TempRcx slot
+    // Use the frame's scratch slot for the kernel first-entry flag.
+    mov [rsp + 512 + 120 + 24], rdx
 
 .Lrestore\n:
-    // === RESTORE CONTEXT (single path for all cases) ===
-    // First, read TempRcx BEFORE restoring GPRs (so we don't destroy RAX)
-    // TempRcx is at: XMM(256) + GPRs(120) + interrupt(8) + cpuflags(8) + cr2(8) = offset 400
-    mov rax, [rsp + 256 + 120 + 24]  // Read TempRcx (is_new_thread flag)
-    mov [rip + _temp_is_new_thread], rax  // Save it in a global variable
-
-    // Restore XMM
-    movdqu xmm0, [rsp + 0]
-    movdqu xmm1, [rsp + 16]
-    movdqu xmm2, [rsp + 32]
-    movdqu xmm3, [rsp + 48]
-    movdqu xmm4, [rsp + 64]
-    movdqu xmm5, [rsp + 80]
-    movdqu xmm6, [rsp + 96]
-    movdqu xmm7, [rsp + 112]
-    movdqu xmm8, [rsp + 128]
-    movdqu xmm9, [rsp + 144]
-    movdqu xmm10, [rsp + 160]
-    movdqu xmm11, [rsp + 176]
-    movdqu xmm12, [rsp + 192]
-    movdqu xmm13, [rsp + 208]
-    movdqu xmm14, [rsp + 224]
-    movdqu xmm15, [rsp + 240]
-    add rsp, 256
+    fxrstor64 [rsp]
+    add rsp, 512
 
     // Restore GPRs
     pop r15
@@ -821,12 +869,12 @@ irq\n\()_stub:
     add rsp, 32
 
     // === EXIT PATH ===
-    // Stack now: RIP, CS, RFLAGS, [RSP, SS if privilege change]
+    // Stack now: RIP, CS, RFLAGS, RSP, SS.
     // Check saved flag for new thread
-    cmp qword ptr [rip + _temp_is_new_thread], 0
+    cmp qword ptr [rsp - 8], 0
     jnz .Lnew_thread\n
 
-    // RESUMED thread or normal return - use iretq
+    // First user entry, resumed thread or normal interrupt return.
     iretq
 
 .Lnew_thread\n:
@@ -835,7 +883,7 @@ irq\n\()_stub:
     // Interrupts stay masked until RSP is the thread's own stack. The
     // context block has no headroom below its RSP slot, so an interrupt
     // taken before the switch would push its frame, and this stub's
-    // 448-byte save, past the bottom of the stack allocation into the heap.
+    // 704-byte save, past the bottom of the stack allocation into the heap.
     pop r11          // RIP -> r11
     add rsp, 8       // skip CS
     pop r10          // RFLAGS -> r10 (r10 is zero in a new context, caller-saved)

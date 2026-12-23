@@ -277,6 +277,23 @@ internal class ARM64InterruptController : IInterruptController
 
         if (ctx.interrupt == ExceptionTypeSync)  // Synchronous exception
         {
+            if (ctx.FromUser)
+            {
+                UserThread.TerminateFromFault(new(ctx.cpu_flags >> EsrEcShift & EsrEcMask,
+                    ctx.cpu_flags, ctx.elr, ctx.fault_address), SavedContextStackPointer(ref ctx));
+                return;
+            }
+
+            // Same-EL data abort with a valid FAR and a translation, access-flag
+            // or permission fault. Other aborts stay on the kernel fault path.
+            const ulong FarNotValid = 1UL << 10;
+            if ((ctx.cpu_flags >> EsrEcShift & EsrEcMask) == EcDataAbortCurrentEl &&
+                (ctx.cpu_flags & FarNotValid) == 0 && (ctx.cpu_flags & 0x3F) is >= 4 and <= 15 &&
+                UserAccessFixup.TryRecover(ctx.fault_address, ref ctx.elr))
+            {
+                return;
+            }
+
             InterruptManager.IrqDelegate?[]? handlers = InterruptManager.s_irqHandlers;
             if (handlers != null)
             {

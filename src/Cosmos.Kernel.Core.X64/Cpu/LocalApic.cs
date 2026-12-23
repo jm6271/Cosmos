@@ -97,6 +97,7 @@ public static class LocalApic
     private const uint TimerLogPeriodTicks = 100;
 
     private static ulong s_baseAddress;
+    private static ulong s_registerAddress;
     private static bool s_initialized;
     private static uint s_ticksPerMs;
     private static bool s_timerCalibrated;
@@ -145,7 +146,14 @@ public static class LocalApic
     /// <param name="baseAddress">The physical address of the Local APIC registers.</param>
     public static void Initialize(ulong baseAddress)
     {
+        if (!DeviceMapper.EnsureMapped(baseAddress))
+        {
+            Serial.WriteString("[LocalAPIC] Could not map the register page\n");
+            return;
+        }
+
         s_baseAddress = baseAddress;
+        s_registerAddress = baseAddress + AddressSpace.HhdmOffset;
 
         Serial.Write("[LocalAPIC] Initializing at 0x", baseAddress.ToString("X"), "\n");
 
@@ -250,7 +258,7 @@ public static class LocalApic
     /// </summary>
     private static uint Read(uint offset)
     {
-        return Native.MMIO.Read32(s_baseAddress + offset);
+        return Native.MMIO.Read32(s_registerAddress + offset);
     }
 
     /// <summary>
@@ -258,7 +266,7 @@ public static class LocalApic
     /// </summary>
     private static void Write(uint offset, uint value)
     {
-        Native.MMIO.Write32(s_baseAddress + offset, value);
+        Native.MMIO.Write32(s_registerAddress + offset, value);
     }
 
     /// <summary>
@@ -449,7 +457,7 @@ public static class LocalApic
 
         // Calculate RSP pointing to saved context for context switching
         nuint contextPtr = (nuint)Unsafe.AsPointer(ref context);
-        nuint currentRsp = contextPtr - X64InterruptController.XmmSaveAreaSizeBytes;  // RSP points to start of XMM save area
+        nuint currentRsp = contextPtr - X64InterruptController.FloatingPointSaveAreaBytes;
 
         // Sanity check RSP - should be in kernel space (0xFFFF800000000000+)
         if ((currentRsp & AddressSpace.KernelSpaceCanonicalMask) != AddressSpace.KernelSpaceCanonicalMask)

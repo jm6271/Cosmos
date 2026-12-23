@@ -32,6 +32,7 @@ internal sealed unsafe class UserAddressSpace
     private readonly IPagerBackend _backend;
     private ulong _root;
     private Reservation? _reservations;
+    private int _threadCount;
 
     private UserAddressSpace(IPagerBackend backend) => _backend = backend;
 
@@ -248,7 +249,7 @@ internal sealed unsafe class UserAddressSpace
     public bool Destroy()
     {
         using var pageTables = PageTableLock.Acquire();
-        if (_root == 0 || s_active == this)
+        if (_root == 0 || s_active == this || _threadCount != 0)
         {
             return false;
         }
@@ -257,6 +258,29 @@ internal sealed unsafe class UserAddressSpace
         _root = 0;
         _reservations = null;
         return true;
+    }
+
+    internal bool TryAttachThread(VirtualAddress entry, VirtualAddress stackTop)
+    {
+        using var pageTables = PageTableLock.Acquire();
+        if (_root == 0 || entry.Value >= _backend.UserLimit ||
+            stackTop.Value == 0 || stackTop.Value > _backend.UserLimit ||
+            !_backend.QueryUserPage(_root, entry.Value, out UserPageMapping code) ||
+            (code.Flags & PageFlags.Executable) == 0 ||
+            !_backend.QueryUserPage(_root, stackTop.Value - 1, out UserPageMapping stack) ||
+            (stack.Flags & PageFlags.Writable) == 0)
+        {
+            return false;
+        }
+
+        _threadCount++;
+        return true;
+    }
+
+    internal void DetachThread()
+    {
+        using var pageTables = PageTableLock.Acquire();
+        _threadCount--;
     }
 
     private Reservation? FindReservation(VirtualAddress address, ulong count, out ulong end)

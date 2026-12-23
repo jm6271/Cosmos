@@ -1,5 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using Cosmos.Kernel.Core.CPU;
+using Cosmos.Kernel.Core.Memory;
 using Cosmos.Kernel.Core.Memory.GarbageCollector;
 using Cosmos.Kernel.Core.Runtime.ExceptionHandling;
 
@@ -73,6 +75,10 @@ public sealed unsafe class SchedulerThread : SchedulerExtensible
     /// switch path reads this one.
     /// </summary>
     internal nuint InstructionPointer { get; set; }
+
+    internal UserAddressSpace? UserSpace;
+    internal UserFault Fault;
+    internal UserAccessFixup AccessFixup;
 
     /// <summary>
     /// Lowest address of the thread's stack allocation.
@@ -179,7 +185,7 @@ public sealed unsafe class SchedulerThread : SchedulerExtensible
         // The usable stack space is above it
         nuint contextAddr = StackBase;
 
-        // Align context to 16 bytes (required for XMM operations)
+        // Align the context for the architecture's floating-point save area.
         contextAddr = (contextAddr + 0xF) & ~(nuint)0xF;
 
         // Calculate usable stack top (above the context)

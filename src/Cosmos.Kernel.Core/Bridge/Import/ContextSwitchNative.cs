@@ -28,6 +28,12 @@ internal static unsafe partial class ContextSwitchNative
     [SuppressGCTransition]
     public static partial void SetContextSwitchNewThread(int isNew);
 
+#if ARCH_X64
+    [LibraryImport("*", EntryPoint = "_native_x64_set_kernel_entry_stack")]
+    [SuppressGCTransition]
+    public static partial void SetKernelEntryStack(nuint stackTop);
+#endif
+
     /// <summary>
     /// Captures the calling frame's callee-saved registers + stack pointer into the supplied
     /// <c>REGDISPLAY</c> and returns the caller's return address (IP). Used by the precise GC

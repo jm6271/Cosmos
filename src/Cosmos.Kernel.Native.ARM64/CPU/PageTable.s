@@ -137,3 +137,24 @@ _native_arm64_dsb_isb:
     dsb     sy
     isb
     ret
+
+// Publish freshly written instructions through the kernel alias, then
+// invalidate instruction lines for all aliases of the page on this CPU.
+.global _native_arm64_sync_user_code_page
+.balign 4
+_native_arm64_sync_user_code_page:
+    mrs     x1, ctr_el0
+    ubfx    x1, x1, #16, #4      // DminLine, log2(words)
+    mov     x2, #4
+    lsl     x2, x2, x1
+    add     x3, x0, #4096
+1:
+    dc      cvau, x0
+    add     x0, x0, x2
+    cmp     x0, x3
+    b.lo    1b
+    dsb     ish
+    ic      iallu
+    dsb     ish
+    isb
+    ret

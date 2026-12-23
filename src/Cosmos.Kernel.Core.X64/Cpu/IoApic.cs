@@ -2,6 +2,7 @@
 
 using Cosmos.Kernel.Core;
 using Cosmos.Kernel.Core.IO;
+using Cosmos.Kernel.Core.Memory;
 
 namespace Cosmos.Kernel.Core.X64.Cpu;
 
@@ -44,7 +45,13 @@ public static class IoApic
     /// <param name="info">I/O APIC info from MADT.</param>
     public static void Initialize(IoApicInfo info)
     {
-        s_baseAddress = info.Address;
+        if (!DeviceMapper.EnsureMapped(info.Address))
+        {
+            Serial.WriteString("[IOAPIC] Could not map the register page\n");
+            return;
+        }
+
+        s_baseAddress = info.Address + AddressSpace.HhdmOffset;
         s_gsiBase = info.GsiBase;
 
         Serial.Write("[IOAPIC] Initializing at 0x", info.Address.ToString("X"), "\n");

@@ -53,4 +53,8 @@ internal static partial class DeviceMapperNative
     [LibraryImport("*", EntryPoint = "_native_arm64_dc_civac")]
     [SuppressGCTransition]
     public static partial void CleanCacheLine(ulong address);
+
+    [LibraryImport("*", EntryPoint = "_native_arm64_sync_user_code_page")]
+    [SuppressGCTransition]
+    public static partial void SyncUserCodePage(ulong kernelAlias);
 }

@@ -6,6 +6,7 @@ using System.Threading;
 using Cosmos.Kernel.Core.Bridge;
 using Cosmos.Kernel.Core.CPU;
 using Cosmos.Kernel.Core.IO;
+using Cosmos.Kernel.Core.Memory;
 using Cosmos.Kernel.Core.Memory.GarbageCollector;
 using SysThread = System.Threading.Thread;
 
@@ -213,6 +214,8 @@ public static class SchedulerManager
     /// Number of CPUs the scheduler manages.
     /// </summary>
     internal static uint CpuCount => s_cpuCount;
+
+    internal static bool HasThreadSlot => s_allThreadCount < SchedulerThread.MaxThreadCount;
 
     /// <summary>
     /// Returns the scheduling state of a CPU, or <see langword="null"/>
@@ -680,7 +683,7 @@ public static class SchedulerManager
         // thread exiting itself gets that callback; a thread reaped from
         // someone else's context (SchedulerDiagnostics.RequestKill on a queued
         // thread) gets the same three steps addressed at it explicitly.
-        if (ReferenceEquals(GetCpuState(cpuId)?.CurrentThread, thread))
+        if (thread.UserSpace is null && ReferenceEquals(GetCpuState(cpuId)?.CurrentThread, thread))
         {
             nint managedCallback = OnThreadExitCallback;
             if (managedCallback != IntPtr.Zero)
@@ -1292,8 +1295,21 @@ public static class SchedulerManager
             // Switch to next thread
             state.CurrentThread = next;
 
-            // Check if this is a NEW thread (never run before) or RESUMED
-            bool isNewThread = next.State == SchedulerThreadState.Created;
+            // First entry for a kernel thread branches. Every user entry
+            // restores a complete exception frame through iretq or eret.
+            bool isNewThread = next.State == SchedulerThreadState.Created && next.UserSpace is null;
+
+            if (prev?.UserSpace != next.UserSpace && !Pager.Activate(next.UserSpace))
+            {
+                Panic.Halt("Could not activate the incoming thread's address space");
+            }
+
+#if ARCH_X64
+            if (prev?.UserSpace is not null || next.UserSpace is not null)
+            {
+                ContextSwitchNative.SetKernelEntryStack(next.StackBase + next.StackSize);
+            }
+#endif
 
             next.State = SchedulerThreadState.Running;
             next.LastScheduledAt = GetTimestamp();

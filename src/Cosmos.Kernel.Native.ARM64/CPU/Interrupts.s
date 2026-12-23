@@ -6,8 +6,8 @@
 
 .extern __managed__irq
 
-// Boot CPU's EL1t exception stack. Scheduled EL1h threads take their
-// exceptions on their own stacks.
+// Boot CPU's EL1t exception stack. Scheduled EL1h and EL0 threads take their
+// exceptions on their own kernel stacks.
 .section .bss
 .balign 16
 boot_exception_stack:
@@ -98,8 +98,8 @@ __exception_common:
     // On entry: x0 = interrupt type, original x0/x1 saved at [sp] by vector entry
     
     // Allocate stack for NEON registers Q0-Q31 (32 * 16 = 512 bytes)
-    // Plus IRQContext (296 bytes) = 816 bytes total (aligned)
-    sub     sp, sp, #816
+    // Plus IRQContext (296 bytes) and TPIDR_EL0/FPCR/FPSR (24 bytes).
+    sub     sp, sp, #832
 
     // Save caller-saved registers that we need to use/clobber IMMEDIATELY
     // We use SP offsets because x10 is not set up yet
@@ -114,10 +114,10 @@ __exception_common:
     mov     x9, x0
 
     // Load original x0, x1 from where vector entry saved them
-    // They are at sp + 816 (since we subbed 816)
+    // They are at sp + 832
     // ldp has a limited range (-512 to 504), so use two ldr instead
-    ldr     x11, [sp, #816]          // x11 = original x0
-    ldr     x12, [sp, #824]          // x12 = original x1
+    ldr     x11, [sp, #832]          // x11 = original x0
+    ldr     x12, [sp, #840]          // x12 = original x1
 
     // Save NEON/SIMD registers Q0-Q31 at bottom of stack (offsets 0-511)
     stp     q0, q1, [sp, #0]
@@ -165,12 +165,11 @@ __exception_common:
     stp     x29, x30, [x10, #232]   // x29,x30 at offset 232,240
 
     // Save sp (original sp before we modified it)
-    // We subbed 816. The vector pushed 16. So original SP is sp + 832.
-    // Code interrupted in EL1t (SPSR.M[0] = 0: the boot thread, on the bootloader stack) ran
-    // on SP_EL0: the exception switched to SP_EL1, where this frame is, so its sp is SP_EL0.
+    // The frame and the vector's scratch pair together occupy 848 bytes.
+    // EL1t (boot) and EL0t both ran on SP_EL0. Their frames sit on SP_EL1.
     mrs     x0, spsr_el1
     tst     x0, #1
-    add     x0, sp, #832
+    add     x0, sp, #848
     b.ne    1f
     mrs     x0, sp_el0
 1:
@@ -194,6 +193,16 @@ __exception_common:
     // Save far_el1 (fault address register)
     mrs     x0, far_el1
     str     x0, [x10, #288]         // far at offset 288
+
+    mrs     x0, tpidr_el0
+    str     x0, [sp, #808]
+    mrs     x0, fpcr
+    str     x0, [sp, #816]
+    mrs     x0, fpsr
+    str     x0, [sp, #824]
+    msr     tpidr_el0, xzr
+    msr     fpcr, xzr
+    msr     fpsr, xzr
 
     // Call managed handler: __managed__irq(IRQContext* ctx)
     mov     x0, x10
@@ -242,13 +251,23 @@ __restore_context:
     cbnz    x13, __new_thread_start
 
     // =====================================================
-    // RESUMED THREAD - use eret
+    // RETURN TO AN INTERRUPTED THREAD OR ENTER EL0 FOR THE FIRST TIME
     // =====================================================
     // Restore elr_el1 and spsr_el1
     ldr     x0, [x10, #256]
     msr     elr_el1, x0
     ldr     x0, [x10, #264]
     msr     spsr_el1, x0
+    tbnz    x0, #0, 2f
+    ldr     x0, [x10, #248]
+    msr     sp_el0, x0
+2:
+    ldr     x0, [sp, #808]
+    msr     tpidr_el0, x0
+    ldr     x0, [sp, #816]
+    msr     fpcr, x0
+    ldr     x0, [sp, #824]
+    msr     fpsr, x0
 
     // Restore x1-x30 (skip x0 and x10, we'll restore x0 last, x10 is scratch)
     ldr     x1, [x10, #8]
@@ -292,9 +311,8 @@ __restore_context:
     // Restore x10 (which was used as base pointer)
     ldr     x10, [sp, #592]
 
-    // Deallocate stack
-    // We subbed 816, and the vector pushed 16. Total 832.
-    add     sp, sp, #832
+    // For EL0 this leaves SP_EL1 at the incoming thread's kernel stack top.
+    add     sp, sp, #848
 
     eret
 
@@ -378,6 +396,7 @@ _native_arm64_init_exception_vectors:
     adrp    x0, _native_arm64_exception_vectors
     add     x0, x0, :lo12:_native_arm64_exception_vectors
     msr     vbar_el1, x0
+    msr     tpidrro_el0, xzr
     isb
     ret
 
