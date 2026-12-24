@@ -1,0 +1,13 @@
+--- a/newlib/configure.host
++++ b/newlib/configure.host
+@@ -638,6 +638,10 @@
+ 	syscall_dir=syscalls
+ 	;;
++  x86_64-*-elf)
++	default_newlib_io_long_long="yes"
++	syscall_dir=syscalls
++	;;
+   aarch64*-*-*)
+ 	default_newlib_io_long_long="yes"
+ 	syscall_dir=syscalls
+ 	;;

@@ -8,6 +8,13 @@
     <CosmosGenerateSyscallHeader>true</CosmosGenerateSyscallHeader>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(CosmosTestNewlib)' == 'true'">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(ArtifactsPath)/package/release</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CosmosTestNewlib)' == 'true'">
+    <PackageReference Include="Cosmos.Userland.Newlib" PrivateAssets="all" />
+  </ItemGroup>
+
   <ItemGroup>
     <AsmSearchPath Include="$(MSBuildProjectDirectory)/Asm/" />
     <CosmosTestProfile Include="virtio-blk-pci" />

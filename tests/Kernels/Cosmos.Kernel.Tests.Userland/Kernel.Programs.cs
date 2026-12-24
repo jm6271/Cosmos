@@ -19,6 +19,9 @@ public sealed unsafe partial class Kernel
     private const string HelloPath = ProgramMount + "/hello.elf";
     private const string FaultPath = ProgramMount + "/fault.elf";
 
+    static partial void InstallNewlibFixture(ProgramFixture* fixtures);
+    static partial void RunNewlibFixture(bool writable);
+
     [LibraryImport("*", EntryPoint = "_test_userland_fixtures")]
     [SuppressGCTransition]
     private static partial ProgramFixture* GetProgramFixtures();
@@ -37,6 +40,8 @@ public sealed unsafe partial class Kernel
             ProgramFixture* fixtures = GetProgramFixtures();
             WriteProgram(HelloPath, fixtures[0].Image);
             WriteProgram(FaultPath, fixtures[1].Image);
+            InstallNewlibFixture(fixtures);
+            RunNewlibFixture(writable: true);
         }
         finally
         {
@@ -50,6 +55,7 @@ public sealed unsafe partial class Kernel
             RunProgram(HelloPath, 0);
             RunProgram(FaultPath, UserThread.FaultExitStatus);
             RunProgram(HelloPath, 0);
+            RunNewlibFixture(writable: false);
         }
         finally
         {
@@ -67,17 +73,18 @@ public sealed unsafe partial class Kernel
         }
     }
 
-    private static void RunProgram(string path, int expectedStatus)
+    private static void RunProgram(string path, int expectedStatus,
+        ReadOnlySpan<string> arguments = default, ReadOnlySpan<string> environment = default)
     {
         var before = GetProcessPageCounts();
-        Assert.True(ExecutableProcess.TryStart(path, out ExecutableProcess? process), $"Could not launch {path}");
+        Assert.True(ExecutableProcess.TryStart(path, out ExecutableProcess? process, arguments, environment), $"Could not launch {path}");
         if (!process!.WaitForExit(5000, out int status))
         {
             process.Process.TryExit(UserThread.KilledExitStatus);
             throw new InvalidOperationException($"{path} did not exit and release its resources within five seconds");
         }
 
-        Assert.Equal(expectedStatus, status, $"Unexpected exit status from {path}");
+        Assert.Equal(expectedStatus, status, $"{path} exited with status {status}, expected {expectedStatus}");
         CheckProcessPageCounts(before);
     }
 

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <Title>Cosmos Userland Newlib</Title>
+    <Description>Static Newlib runtime and MSBuild targets for native Cosmos user-mode C programs on x64 and ARM64.</Description>
+    <PackageTags>cosmos;newlib;userland;native;sdk</PackageTags>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <CosmosNewlibPackRoot Condition="'$(CosmosNewlibPackRoot)' == ''">$(ArtifactsPath)/userland-newlib/sysroot</CosmosNewlibPackRoot>
+    <_NewlibX64>$(CosmosNewlibPackRoot)/x64</_NewlibX64>
+    <_NewlibArm64>$(CosmosNewlibPackRoot)/arm64</_NewlibArm64>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_NewlibLibraryName Include="crt0.o;libc.a;libm.a;libcosmos.a;libbuiltins.a" />
+    <_NewlibX64Library Include="@(_NewlibLibraryName->'$(_NewlibX64)/lib/%(Identity)')" />
+    <_NewlibArm64Library Include="@(_NewlibLibraryName->'$(_NewlibArm64)/lib/%(Identity)')" />
+    <_NewlibRequiredFile Include="@(_NewlibX64Library);@(_NewlibArm64Library);$(_NewlibX64)/include/stdio.h;$(_NewlibArm64)/include/stdio.h;$(_NewlibX64)/share/licenses/newlib/COPYING.NEWLIB" />
+
+    <None Update="Cosmos.Newlib.targets" Pack="true" PackagePath="build/Cosmos.Userland.Newlib.targets" />
+    <None Include="@(_NewlibX64Library)" Pack="true" PackagePath="tools/sysroot/x64/lib/" />
+    <None Include="@(_NewlibArm64Library)" Pack="true" PackagePath="tools/sysroot/arm64/lib/" />
+    <None Include="$(_NewlibX64)/include/**/*" Pack="true" PackagePath="tools/sysroot/x64/include/" />
+    <None Include="$(_NewlibArm64)/include/**/*" Pack="true" PackagePath="tools/sysroot/arm64/include/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="$(_NewlibX64)/share/licenses/newlib/COPYING*" Pack="true" PackagePath="licenses/newlib/" />
+    <None Include="$(CosmosNewlibCompilerRtLicense)" Pack="true" PackagePath="licenses/compiler-rt/LICENSE.TXT"
+          Condition="'$(CosmosNewlibCompilerRtLicense)' != ''" />
+  </ItemGroup>
+
+  <Target Name="ValidateNewlibPackageInputs" BeforeTargets="_GetPackageFiles">
+    <Error Condition="!Exists('%(_NewlibRequiredFile.Identity)')"
+           Text="Missing Newlib package input '%(_NewlibRequiredFile.Identity)'. Build the x64 and ARM64 sysroots with src/Cosmos.Userland.Newlib/build.sh before packing." />
+    <Error Condition="!Exists('$(CosmosNewlibCompilerRtLicense)')"
+           Text="Set CosmosNewlibCompilerRtLicense to the LICENSE.TXT for the compiler-rt builtins included in the sysroots." />
+  </Target>
+</Project>

@@ -1,0 +1,11 @@
+--- a/newlib/libc/syscalls/sysopen.c
++++ b/newlib/libc/syscalls/sysopen.c
+@@ -14,7 +14,7 @@
+   int ret;
+ 
+   va_start (ap, flags);
+-  ret = _open_r (_REENT, file, flags, va_arg (ap, int));
++  ret = _open_r (_REENT, file, flags, (flags & O_CREAT) ? va_arg (ap, int) : 0);
+   va_end (ap);
+   return ret;
+ }

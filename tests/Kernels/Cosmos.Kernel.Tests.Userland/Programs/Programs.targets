@@ -3,6 +3,17 @@
     <UserlandProgram Include="$(MSBuildThisFileDirectory)hello.c;$(MSBuildThisFileDirectory)fault.c" />
   </ItemGroup>
 
+  <PropertyGroup Condition="'$(CosmosTestNewlib)' == 'true'">
+    <CosmosNewlibExecutableName>newlib</CosmosNewlibExecutableName>
+    <_UserlandNewlibBuild>BuildCosmosNewlibProgram</_UserlandNewlibBuild>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CosmosTestNewlib)' == 'true'">
+    <CosmosNewlibSource Include="$(MSBuildThisFileDirectory)newlib.c" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(CosmosTestNewlib)' != 'true'">
+    <Compile Remove="Kernel.Newlib.cs" />
+  </ItemGroup>
+
   <Target Name="GetUserlandProgramPaths">
     <PropertyGroup>
       <UserlandTargetTriple Condition="'$(CosmosArch)' == 'x64'">x86_64-none-elf</UserlandTargetTriple>
@@ -10,26 +21,31 @@
       <UserlandProgramDir>$([MSBuild]::NormalizePath('$(IntermediateOutputPath)', 'userland'))</UserlandProgramDir>
       <UserlandFixtureObject>$([MSBuild]::NormalizePath('$(IntermediateOutputPath)', 'cosmos', 'cobj', 'userland-fixtures.o'))</UserlandFixtureObject>
       <UserlandHeaderDir>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(CosmosSyscallHeaderPath)'))))</UserlandHeaderDir>
+      <_UserlandFixtureConfig>$(UserlandProgramDir)/fixture-config</_UserlandFixtureConfig>
+      <_UserlandNewlibAsmFlags Condition="'$(CosmosTestNewlib)' == 'true'">-DCOSMOS_TEST_NEWLIB -I &quot;$(CosmosNewlibProgramDirectory)&quot;</_UserlandNewlibAsmFlags>
     </PropertyGroup>
     <ItemGroup>
       <UserlandProgramObject Include="@(UserlandProgram->'$(UserlandProgramDir)/%(Filename).o')" />
       <UserlandProgramElf Include="@(UserlandProgram->'$(UserlandProgramDir)/%(Filename).elf')" />
-      <FileWrites Include="@(UserlandProgramObject);@(UserlandProgramElf);$(UserlandFixtureObject)" />
+      <FileWrites Include="@(UserlandProgramObject);@(UserlandProgramElf);$(UserlandFixtureObject);$(_UserlandFixtureConfig)" />
     </ItemGroup>
+    <MakeDir Directories="$(UserlandProgramDir)" />
+    <WriteLinesToFile File="$(_UserlandFixtureConfig)" Lines="newlib=$(CosmosNewlibExecutable)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
   <!-- The generated header is available after managed compilation. The fixture object
        joins the kernel link inputs so the test can seed its fresh FAT disk at boot. -->
   <Target Name="BuildUserlandPrograms" AfterTargets="GenerateCosmosSyscallHeader"
-          DependsOnTargets="GetUserlandProgramPaths;GetCC;GetLinker"
+          DependsOnTargets="$(_UserlandNewlibBuild);GetUserlandProgramPaths;GetCC;GetLinker"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipCompilerExecution)' != 'true' and '$(RuntimeIdentifier)' != ''"
-          Inputs="@(UserlandProgram);$(CosmosSyscallHeaderPath);$(MSBuildThisFileDirectory)Fixtures.S;$(MSBuildThisFileFullPath)"
+          Inputs="@(UserlandProgram);$(CosmosSyscallHeaderPath);$(MSBuildThisFileDirectory)Fixtures.S;$(MSBuildThisFileFullPath);$(_UserlandFixtureConfig);$(CosmosNewlibExecutable)"
           Outputs="@(UserlandProgramObject);@(UserlandProgramElf);$(UserlandFixtureObject)">
     <Error Condition="'$(UserlandTargetTriple)' == ''" Text="Unsupported userland architecture: $(CosmosArch)" />
     <MakeDir Directories="$(UserlandProgramDir);$([System.IO.Path]::GetDirectoryName('$(UserlandFixtureObject)'))" />
     <Exec Command="&quot;$(CCPath)&quot; --target=$(UserlandTargetTriple) -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -I &quot;$(UserlandHeaderDir)&quot; -c &quot;%(UserlandProgram.FullPath)&quot; -o &quot;$(UserlandProgramDir)/%(UserlandProgram.Filename).o&quot;" />
     <Exec Command="&quot;$(LdLinkerPath)&quot; -m $(CosmosLinkerEmulation) -nostdlib -static --entry=_start -z noexecstack -z max-page-size=0x1000 -z separate-loadable-segments --strip-all &quot;%(UserlandProgramObject.FullPath)&quot; -o &quot;$(UserlandProgramDir)/%(UserlandProgramObject.Filename).elf&quot;" />
     <Exec WorkingDirectory="$(UserlandProgramDir)"
-          Command="&quot;$(CCPath)&quot; --target=$(UserlandTargetTriple) -c &quot;$(MSBuildThisFileDirectory)Fixtures.S&quot; -o &quot;$(UserlandFixtureObject)&quot;" />
+          Command="&quot;$(CCPath)&quot; --target=$(UserlandTargetTriple) $(_UserlandNewlibAsmFlags) -c &quot;$(MSBuildThisFileDirectory)Fixtures.S&quot; -o &quot;$(UserlandFixtureObject)&quot;" />
   </Target>
 </Project>

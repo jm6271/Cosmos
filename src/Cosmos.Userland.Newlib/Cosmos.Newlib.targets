@@ -1,0 +1,39 @@
+<Project>
+  <Target Name="GetCosmosNewlibProgramPaths">
+    <PropertyGroup>
+      <_CosmosNewlibTarget Condition="'$(CosmosArch)' == 'x64'">x86_64-none-elf</_CosmosNewlibTarget>
+      <_CosmosNewlibTarget Condition="'$(CosmosArch)' == 'arm64'">aarch64-none-elf</_CosmosNewlibTarget>
+      <_CosmosNewlibSysroot>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'tools', 'sysroot', '$(CosmosArch)'))</_CosmosNewlibSysroot>
+      <CosmosNewlibProgramDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'newlib'))</CosmosNewlibProgramDirectory>
+      <CosmosNewlibExecutable>$([MSBuild]::NormalizePath('$(CosmosNewlibProgramDirectory)', '$(CosmosNewlibExecutableName).elf'))</CosmosNewlibExecutable>
+      <_CosmosNewlibConfig>$(CosmosNewlibProgramDirectory)/build-config</_CosmosNewlibConfig>
+    </PropertyGroup>
+    <ItemGroup>
+      <_CosmosNewlibObject Include="@(CosmosNewlibSource->'$(CosmosNewlibProgramDirectory)/%(Filename).o')" />
+      <_CosmosNewlibInput Include="$(_CosmosNewlibSysroot)/include/**/*.h" />
+      <_CosmosNewlibLibrary Include="$(_CosmosNewlibSysroot)/lib/libc.a;$(_CosmosNewlibSysroot)/lib/libm.a;$(_CosmosNewlibSysroot)/lib/libcosmos.a;$(_CosmosNewlibSysroot)/lib/libbuiltins.a" />
+      <FileWrites Include="@(_CosmosNewlibObject);$(CosmosNewlibExecutable);$(_CosmosNewlibConfig)" />
+    </ItemGroup>
+    <Error Condition="'$(_CosmosNewlibTarget)' == ''" Text="Newlib does not support CosmosArch '$(CosmosArch)'." />
+    <Error Condition="'$(CosmosNewlibExecutableName)' == '' or '@(CosmosNewlibSource)' == ''"
+           Text="Set CosmosNewlibExecutableName and at least one CosmosNewlibSource to build a Newlib program." />
+    <Error Condition="!Exists('$(_CosmosNewlibSysroot)/lib/crt0.o') or !Exists('$(_CosmosNewlibSysroot)/include/stdio.h') or !Exists('%(_CosmosNewlibLibrary.Identity)')"
+           Text="The Cosmos.Userland.Newlib package is missing files for $(CosmosArch) at '$(_CosmosNewlibSysroot)'. Restore a complete package from the local feed." />
+    <RemoveDuplicates Inputs="@(_CosmosNewlibObject)">
+      <Output TaskParameter="Filtered" ItemName="_CosmosNewlibUniqueObject" />
+    </RemoveDuplicates>
+    <Error Condition="'@(_CosmosNewlibUniqueObject->Count())' != '@(_CosmosNewlibObject->Count())'"
+           Text="CosmosNewlibSource must have a unique base filename for each source." />
+    <MakeDir Directories="$(CosmosNewlibProgramDirectory)" />
+    <WriteLinesToFile File="$(_CosmosNewlibConfig)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="$(_CosmosNewlibSysroot);$(CCPath);$(LdLinkerPath);$(CosmosNewlibCFlags);@(CosmosNewlibSource->'%(FullPath)')" />
+  </Target>
+
+  <Target Name="BuildCosmosNewlibProgram"
+          DependsOnTargets="GetCC;GetLinker;GetCosmosNewlibProgramPaths"
+          Inputs="@(CosmosNewlibSource);@(CosmosNewlibInput);@(_CosmosNewlibInput);@(_CosmosNewlibLibrary);$(_CosmosNewlibSysroot)/lib/crt0.o;$(_CosmosNewlibConfig);$(MSBuildThisFileFullPath);$(MSBuildAllProjects)"
+          Outputs="@(_CosmosNewlibObject);$(CosmosNewlibExecutable)">
+    <Exec Command="&quot;$(CCPath)&quot; --target=$(_CosmosNewlibTarget) -std=c11 -O2 -Wall -Wextra -Werror -fno-stack-protector -fno-pic -fno-pie -isystem &quot;$(_CosmosNewlibSysroot)/include&quot; $(CosmosNewlibCFlags) -c &quot;%(CosmosNewlibSource.FullPath)&quot; -o &quot;$(CosmosNewlibProgramDirectory)/%(CosmosNewlibSource.Filename).o&quot;" />
+    <Exec Command="&quot;$(LdLinkerPath)&quot; -m $(CosmosLinkerEmulation) -nostdlib -static --entry=_start -z noexecstack -z max-page-size=0x1000 -z separate-loadable-segments &quot;$(_CosmosNewlibSysroot)/lib/crt0.o&quot; @(_CosmosNewlibObject->'&quot;%(FullPath)&quot;', ' ') --start-group @(_CosmosNewlibLibrary->'&quot;%(FullPath)&quot;', ' ') --end-group -o &quot;$(CosmosNewlibExecutable)&quot;" />
+  </Target>
+</Project>

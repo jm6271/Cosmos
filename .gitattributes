@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The Newlib recipe also runs under Git Bash on Windows.
+src/Cosmos.Userland.Newlib/*.sh text eol=lf
+src/Cosmos.Userland.Newlib/*.patch text eol=lf

@@ -17,9 +17,17 @@ _test_userland_fixtures:
 .Lfixtures:
     .quad .Lhello, .Lhello_end - .Lhello
     .quad .Lfault, .Lfault_end - .Lfault
+#ifdef COSMOS_TEST_NEWLIB
+    .quad .Lnewlib, .Lnewlib_end - .Lnewlib
+#endif
 .Lhello:
     .incbin "hello.elf"
 .Lhello_end:
 .Lfault:
     .incbin "fault.elf"
 .Lfault_end:
+#ifdef COSMOS_TEST_NEWLIB
+.Lnewlib:
+    .incbin "newlib.elf"
+.Lnewlib_end:
+#endif
