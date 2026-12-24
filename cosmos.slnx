@@ -21,6 +21,7 @@
         <Project Path="src/Cosmos.Kernel.System/Cosmos.Kernel.System.csproj" />
         <Project Path="src/Cosmos.Kernel.SystemCall/Cosmos.Kernel.SystemCall.csproj" />
         <Project Path="src/Cosmos.Kernel.SystemCall.Common/Cosmos.Kernel.SystemCall.Common.csproj" />
+        <Project Path="src/Cosmos.Kernel.SystemCall.SourceGenerator/Cosmos.Kernel.SystemCall.SourceGenerator.csproj" />
         <Project Path="src/Cosmos.Kernel/Cosmos.Kernel.csproj" />
     </Folder>
     <Folder Name="/src/Build/">

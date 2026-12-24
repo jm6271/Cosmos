@@ -40,15 +40,22 @@ public readonly ref struct UserMemory<T> where T : unmanaged
 /// <summary>One value in the calling process. The kernel always accesses it through a checked copy.</summary>
 public readonly ref struct UserPointer<T> where T : unmanaged
 {
-    private readonly UserMemory<T> _memory;
+    private readonly UserAddressSpace _space;
+    private readonly ulong _address;
 
-    internal UserPointer(UserAddressSpace space, ulong address) => _memory = new(space, address, 1);
+    internal UserPointer(UserAddressSpace space, ulong address)
+    {
+        _space = space;
+        _address = address;
+    }
+
+    internal UserMemory<T> GetMemory(int length) => new(_space, _address, length);
 
     public bool TryRead(out T value)
     {
         value = default;
-        return _memory.TryRead(MemoryMarshal.CreateSpan(ref value, 1));
+        return GetMemory(1).TryRead(MemoryMarshal.CreateSpan(ref value, 1));
     }
 
-    public bool TryWrite(T value) => _memory.TryWrite(MemoryMarshal.CreateReadOnlySpan(in value, 1));
+    public bool TryWrite(T value) => GetMemory(1).TryWrite(MemoryMarshal.CreateReadOnlySpan(in value, 1));
 }

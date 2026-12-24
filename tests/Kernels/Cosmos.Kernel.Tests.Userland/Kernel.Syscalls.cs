@@ -10,6 +10,7 @@ using Cosmos.Kernel.System.FileSystem.Fat;
 using Cosmos.Kernel.System.Input;
 using Cosmos.Kernel.System.Sessions;
 using Cosmos.Kernel.SystemCall;
+using Cosmos.Kernel.SystemCall.Generated;
 using Cosmos.Kernel.Tests.Fat;
 using Cosmos.TestRunner.Framework;
 
@@ -17,10 +18,10 @@ namespace Cosmos.Kernel.Tests.Userland;
 
 public sealed unsafe partial class Kernel
 {
-    private const ulong DebugEchoNumber = SyscallNumbers.FirstExtension;
-    private const ulong CustomExitNumber = SyscallNumbers.FirstExtension + 1;
-    private const ulong PauseNumber = SyscallNumbers.FirstExtension + 2;
-    private const ulong DebugValueNumber = SyscallNumbers.FirstExtension + 3;
+    private const ulong DebugEchoNumber = Syscalls.debug_echo;
+    private const ulong CustomExitNumber = Syscalls.custom_exit;
+    private const ulong PauseNumber = Syscalls.pause;
+    private const ulong DebugValueNumber = Syscalls.debug_value;
     private const ulong DataBase = 0x20000;
     private const ulong Source = DataBase + Pager.PageSize - 4;
     private const ulong Target = DataBase + 0xc00;
@@ -33,31 +34,37 @@ public sealed unsafe partial class Kernel
     [SuppressGCTransition]
     private static partial void SyscallCode(byte** start, nuint* length, ulong* childOffset);
 
-    private static long DebugEcho(SyscallContext context, SyscallArguments args)
+    [SystemCall(SyscallNumbers.FirstExtension)]
+    private static partial long DebugEcho(SyscallContext context, ulong from, ulong to, ulong count,
+        ulong unused0, ulong unused1, ulong pause);
+    private static partial long DebugEcho(SyscallContext context, ulong from, ulong to, ulong count,
+        ulong unused0, ulong unused1, ulong pause)
     {
-        if (args.Arg2 > 32)
+        if (count > 32)
         {
             return SyscallError.InvalidArgument;
         }
 
-        int length = (int)args.Arg2;
-        UserMemory<byte> source = context.GetMemory<byte>(args.Arg0, length);
-        UserMemory<byte> destination = context.GetMemory<byte>(args.Arg1, length);
+        int length = (int)count;
+        UserMemory<byte> source = context.GetMemory<byte>(from, length);
+        UserMemory<byte> destination = context.GetMemory<byte>(to, length);
         if (!source.IsReadable || !destination.IsWritable)
         {
             return SyscallError.BadAddress;
         }
 
-        if (args.Arg5 == 1)
+        if (pause == 1)
         {
-            Pause(context, args);
+            Pause(context);
         }
 
         Span<byte> buffer = stackalloc byte[length];
         return source.TryRead(buffer) && destination.TryWrite(buffer) ? length : SyscallError.BadAddress;
     }
 
-    private static long Pause(SyscallContext context, SyscallArguments _)
+    [SystemCall(SyscallNumbers.FirstExtension + 2)]
+    private static partial long Pause(SyscallContext context);
+    private static partial long Pause(SyscallContext context)
     {
         Volatile.Write(ref s_pause, 1);
         long start = Stopwatch.GetTimestamp();
@@ -68,6 +75,23 @@ public sealed unsafe partial class Kernel
 
         return Volatile.Read(ref s_pause) == 2 ? 0 : SyscallError.TryAgain;
     }
+
+    [SystemCall(SyscallNumbers.FirstExtension + 3)]
+    private static partial long DebugValue(UserPointer<ulong> source, UserPointer<ulong> destination);
+    private static partial long DebugValue(UserPointer<ulong> source, UserPointer<ulong> destination) =>
+        source.TryRead(out ulong value) && destination.TryWrite(value) ? 0 : SyscallError.BadAddress;
+
+    [SystemCall(SyscallNumbers.FirstExtension + 1)]
+    private static partial void CustomExit(SyscallContext context, int status);
+    private static partial void CustomExit(SyscallContext context, int status) => context.ExitThread(status);
+
+    [SystemCall(SyscallNumbers.FirstExtension + 4, "probe_registers")]
+    private static partial int ProbeRegisters(int first, uint second, nint third, nuint fourth,
+        UserProtection fifth, short sixth);
+    private static partial int ProbeRegisters(int first, uint second, nint third, nuint fourth,
+        UserProtection fifth, short sixth) =>
+        first == -19 && second == uint.MaxValue && third == -2 && fourth == (1UL << 40) &&
+        fifth == UserProtection.Execute && sixth == -31 ? 42 : (int)SyscallError.InvalidArgument;
 
     private static void WaitForPausedHandler()
     {
@@ -81,17 +105,6 @@ public sealed unsafe partial class Kernel
 
     private static void TestCustomSyscalls()
     {
-        SyscallDispatcher.Register(DebugEchoNumber, DebugEcho);
-        SyscallDispatcher.Register(PauseNumber, Pause);
-        SyscallDispatcher.Register(DebugValueNumber, static (context, args) =>
-            context.GetPointer<ulong>(args.Arg0).TryRead(out ulong value) &&
-            context.GetPointer<ulong>(args.Arg1).TryWrite(value) ? 0 : SyscallError.BadAddress);
-        SyscallDispatcher.Register(CustomExitNumber, static (context, args) =>
-        {
-            context.ExitThread((int)args.Arg0);
-            return 0;
-        });
-
         using var program = new SyscallProgram();
         "crossing"u8.CopyTo(program.Bytes(Source, 8));
         program.Run(ExitCode,
@@ -108,6 +121,17 @@ public sealed unsafe partial class Kernel
         program.Check(SyscallError.NotImplemented, SyscallError.NotImplemented, 8,
             SyscallError.BadAddress, SyscallError.BadAddress, SyscallError.BadAddress, SyscallError.BadAddress, 0, 0);
         Assert.True(program.Bytes(Target, 8).SequenceEqual("crossing"u8));
+    }
+
+    private static void TestGeneratedSyscall()
+    {
+        using var program = new SyscallProgram();
+        program.Run(ExitCode,
+            new(Syscalls.probe_registers, unchecked((uint)-19), uint.MaxValue, ulong.MaxValue - 1,
+                1UL << 40, (ulong)UserProtection.Execute, unchecked((ushort)-31)),
+            new(Syscalls.probe_registers),
+            new(CustomExitNumber, ExitCode));
+        program.Check(42, SyscallError.InvalidArgument);
     }
 
     private static void TestSyscallMappingChange()

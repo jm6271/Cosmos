@@ -1,5 +1,6 @@
 <Project>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" Condition="'$(_ImportMicrosoftNETSdkFromCosmosSdk)' == 'true'" />
+  <Import Project="SyscallHeader.targets" />
 
   <!-- The folders a kernel is published into are no items of its project.
        `cosmos build`, the tasks of the kernel templates and the IDE extensions

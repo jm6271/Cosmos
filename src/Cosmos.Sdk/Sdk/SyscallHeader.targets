@@ -1,0 +1,49 @@
+<Project>
+  <UsingTask TaskName="CosmosWriteSyscallHeader" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourceFile ParameterType="System.String" Required="true" />
+      <HeaderFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        const string start = "/*\n";
+        const string end = "*/\n";
+        string source = File.ReadAllText(SourceFile).Replace("\r\n", "\n");
+        if (!source.StartsWith(start, StringComparison.Ordinal) || !source.EndsWith(end, StringComparison.Ordinal))
+        {
+            Log.LogError("Unexpected syscall header source format in {0}.", SourceFile);
+            return false;
+        }
+
+        string header = source.Substring(start.Length, source.Length - start.Length - end.Length);
+        if (!File.Exists(HeaderFile) || File.ReadAllText(HeaderFile) != header)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(HeaderFile));
+            File.WriteAllText(HeaderFile, header, new UTF8Encoding(false));
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="GenerateCosmosSyscallHeader" AfterTargets="CoreCompile"
+          Condition="'$(CosmosGenerateSyscallHeader)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(SkipCompilerExecution)' != 'true'">
+    <PropertyGroup>
+      <CosmosSyscallHeaderPath Condition="'$(CosmosSyscallHeaderPath)' == ''">$(IntermediateOutputPath)cosmos_syscalls.h</CosmosSyscallHeaderPath>
+      <_CosmosSyscallHeaderSource>$(CompilerGeneratedFilesOutputPath)/Cosmos.Kernel.SystemCall.SourceGenerator/Cosmos.Kernel.SystemCall.SourceGenerator.SyscallGenerator/SyscallHeader.g.cs</_CosmosSyscallHeaderSource>
+    </PropertyGroup>
+    <ItemGroup>
+      <_CosmosSyscallAnalyzer Include="@(Analyzer)" Condition="'%(Analyzer.Filename)' == 'Cosmos.Kernel.SystemCall.SourceGenerator'" />
+      <_CosmosSyscallRuntime Include="@(ReferencePath)" Condition="'%(ReferencePath.Filename)' == 'Cosmos.Kernel.SystemCall'" />
+    </ItemGroup>
+    <Error Condition="'@(_CosmosSyscallAnalyzer)' == '' or '@(_CosmosSyscallRuntime)' == '' or
+                      '$(EmitCompilerGeneratedFiles)' != 'true' or !Exists('$(_CosmosSyscallHeaderSource)')"
+           Text="Generating cosmos_syscalls.h requires a reference to Cosmos.Kernel.SystemCall, the Cosmos.Kernel.SystemCall.SourceGenerator analyzer and EmitCompilerGeneratedFiles=true." />
+    <CosmosWriteSyscallHeader SourceFile="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(_CosmosSyscallHeaderSource)'))"
+                            HeaderFile="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(CosmosSyscallHeaderPath)'))" />
+    <ItemGroup>
+      <FileWrites Include="$(CosmosSyscallHeaderPath)" />
+    </ItemGroup>
+  </Target>
+</Project>

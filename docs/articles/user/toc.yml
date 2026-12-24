@@ -26,6 +26,8 @@
   href: visual-basic.md
 - name: File System
   href: filesystem.md
+- name: User-mode system calls
+  href: syscalls.md
 - name: Network
   href: network.md
 - name: Timers and Alarms

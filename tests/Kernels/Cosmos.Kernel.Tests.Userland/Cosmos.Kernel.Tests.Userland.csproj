@@ -5,6 +5,7 @@
     <OutputType>Exe</OutputType>
     <NoWarn>$(NoWarn);COSMOS0001</NoWarn>
     <CosmosEnableNetwork>false</CosmosEnableNetwork>
+    <CosmosGenerateSyscallHeader>true</CosmosGenerateSyscallHeader>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,6 +13,8 @@
     <ProjectReference Include="../../../src/Cosmos.Kernel/Cosmos.Kernel.csproj" />
     <ProjectReference Include="../../../src/Cosmos.Kernel.System/Cosmos.Kernel.System.csproj" />
     <ProjectReference Include="../../../src/Cosmos.Kernel.SystemCall.Common/Cosmos.Kernel.SystemCall.Common.csproj" />
+    <ProjectReference Include="../../../src/Cosmos.Kernel.SystemCall.SourceGenerator/Cosmos.Kernel.SystemCall.SourceGenerator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../Cosmos.TestRunner.Framework/Cosmos.TestRunner.Framework.csproj" />
     <Compile Include="../Cosmos.Kernel.Tests.Fat/MemoryBlockDevice.cs" Link="MemoryBlockDevice.cs" />
   </ItemGroup>

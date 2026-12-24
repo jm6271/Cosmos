@@ -9,6 +9,7 @@ using Cosmos.Kernel.Core.Memory;
 using Cosmos.Kernel.Core.Memory.GarbageCollector;
 using Cosmos.Kernel.Core.Scheduler;
 using Cosmos.Kernel.SystemCall.Common;
+using Cosmos.Kernel.SystemCall.Generated;
 using Cosmos.TestRunner.Framework;
 using TR = Cosmos.TestRunner.Framework.TestRunner;
 
@@ -85,7 +86,7 @@ public sealed unsafe partial class Kernel : System.Kernel
 
     protected override void BeforeRun()
     {
-        TR.Start("User-mode threads, processes and syscalls", expectedTests: 14);
+        TR.Start("User-mode threads, processes and syscalls", expectedTests: 15);
         TR.Run("UserThread_TimerPreemptsAndResumes", TestPreemption);
         TR.Run("UserThread_InvalidInstructionTerminates", () => CheckFault(InvalidInstruction, InvalidOpcode));
         TR.Run("UserThread_PrivilegedInstructionTerminates", TestPrivilegedInstruction);
@@ -94,6 +95,8 @@ public sealed unsafe partial class Kernel : System.Kernel
         TR.Run("UserProcess_ThreadsShareSpaceAndReapIndividually", TestSharedProcess);
         TR.Run("UserProcess_IsolationSurvivesCollection", TestIsolationAndCollection);
         TR.Run("UserProcess_KillsThreadsAndReclaimsSpace", TestProcessExit);
+        Syscalls.Register();
+        TR.Run("Syscall_KernelDefined_Dispatches", TestGeneratedSyscall);
         TR.Run("Syscalls_CustomKernelAndRegisterPreservation", TestCustomSyscalls);
         TR.Run("Syscalls_MappingChangeDuringPreemptibleCopy", TestSyscallMappingChange);
         CommonSyscalls.Register();

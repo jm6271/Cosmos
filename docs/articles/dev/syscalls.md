@@ -14,9 +14,9 @@ Arguments occupy 64-bit registers. Unused arguments should be zero. Signed argum
 
 ## Registration
 
-Numbers `0x0000`–`0xffff` are reserved for Cosmos. Kernel extensions start at `0x10000` and register with `SyscallDispatcher.Register` in `Cosmos.Kernel.SystemCall`. Every unregistered number returns `ENOSYS`.
+Numbers `0x0000`–`0xffff` are reserved for Cosmos. Kernel extensions start at `0x10000`. Use the [syscall source generator](../user/syscalls.md) to register typed handlers and produce their C wrappers. `SyscallDispatcher.Register` also accepts raw handlers in the extension range. Every unregistered number returns `ENOSYS`.
 
-Reference `Cosmos.Kernel.SystemCall.Common` and call `CommonSyscalls.Register()` to install the handlers in the table below. A kernel can reference only `Cosmos.Kernel.SystemCall` and register its own extension handlers. Duplicate numbers fail registration.
+Reference `Cosmos.Kernel.SystemCall.Common` and call `CommonSyscalls.Register()` to install the generated handlers in the table below. A kernel can reference only `Cosmos.Kernel.SystemCall` and register its own extension handlers. Duplicate numbers fail registration.
 
 Handlers execute on the calling thread's kernel stack with scheduling interrupts enabled. `SyscallContext` provides checked process and thread operations. A request to exit takes effect as the handler unwinds, and a process-wide exit also requests exit for its other threads. A handler that can wait indefinitely must observe `SyscallContext.IsExitRequested` and unwind when it is set. The context's own `Sleep` wakes early on exit.
 

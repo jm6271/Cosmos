@@ -37,4 +37,5 @@ public static class SyscallError
     public const long ReadOnlyFileSystem = -30;
     public const long NameTooLong = -36;
     public const long NotImplemented = -38;
+    public const long Overflow = -75;
 }

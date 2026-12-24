@@ -201,6 +201,11 @@ foreach ($proj in $MultiArchProjects) {
     dotnet pack "src/$proj/$proj.csproj" -c Release -o artifacts/package/release -p:NoBuild=true
 }
 
+# Shared syscall packages contain the same managed code for both targets.
+dotnet pack src/Cosmos.Kernel.SystemCall/Cosmos.Kernel.SystemCall.csproj -c Release -o artifacts/package/release -p:GeneratePackageOnBuild=false
+dotnet pack src/Cosmos.Kernel.SystemCall.Common/Cosmos.Kernel.SystemCall.Common.csproj -c Release -o artifacts/package/release -p:GeneratePackageOnBuild=false
+dotnet pack src/Cosmos.Kernel.SystemCall.SourceGenerator/Cosmos.Kernel.SystemCall.SourceGenerator.csproj -c Release -o artifacts/package/release -p:GeneratePackageOnBuild=false
+
 # SDK and Templates
 Write-Host "Building SDK and Templates..." -ForegroundColor Cyan
 dotnet build src/Cosmos.Sdk/Cosmos.Sdk.csproj -c Release --no-incremental

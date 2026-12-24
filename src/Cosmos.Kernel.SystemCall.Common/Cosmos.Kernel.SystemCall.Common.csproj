@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Cosmos.Kernel.SystemCall/Cosmos.Kernel.SystemCall.csproj" />
+    <ProjectReference Include="../Cosmos.Kernel.SystemCall.SourceGenerator/Cosmos.Kernel.SystemCall.SourceGenerator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../Cosmos.Kernel.System/Cosmos.Kernel.System.csproj" PrivateAssets="none" />
   </ItemGroup>
 </Project>

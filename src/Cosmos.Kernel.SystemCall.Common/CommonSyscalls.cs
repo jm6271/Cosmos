@@ -2,92 +2,72 @@
 
 using System.Text;
 using Cosmos.Kernel.SystemCall;
+using Cosmos.Kernel.SystemCall.Generated;
 
 namespace Cosmos.Kernel.SystemCall.Common;
 
 /// <summary>Explicitly installs the standard Cosmos handlers in the kernel's syscall table.</summary>
-public static class CommonSyscalls
+public static partial class CommonSyscalls
 {
     private const int MaxTransfer = 64 * 1024;
     private const int MaxPathBytes = 4096;
     private static readonly UTF8Encoding s_pathEncoding = new(false, true);
 
-    public static void Register() => SyscallDispatcher.RegisterBatch([
-        (SyscallNumbers.Exit, Exit),
-        (SyscallNumbers.Write, Write),
-        (SyscallNumbers.Read, Read),
-        (SyscallNumbers.Open, Open),
-        (SyscallNumbers.Close, Close),
-        (SyscallNumbers.Seek, Seek),
-        (SyscallNumbers.Mmap, static (context, args) => context.MapAnonymous(args.Arg0, (UserProtection)args.Arg1)),
-        (SyscallNumbers.Munmap, static (context, args) => context.Unmap(args.Arg0, args.Arg1)),
-        (SyscallNumbers.Yield, static (context, _) => { context.Yield(); return 0; }),
-        (SyscallNumbers.Sleep, Sleep),
-        (SyscallNumbers.ThreadCreate, static (context, args) => context.StartThread(args.Arg0, args.Arg1, args.Arg2)),
-        (SyscallNumbers.ThreadExit, ThreadExit),
-    ]);
+    public static void Register() => Syscalls.Register();
 
-    private static long Exit(SyscallContext context, SyscallArguments args)
-    {
-        context.ExitProcess(unchecked((int)args.Arg0));
-        return 0;
-    }
+    [SystemCall(SyscallNumbers.Exit)]
+    private static partial void Exit(SyscallContext context, int status);
+    private static partial void Exit(SyscallContext context, int status) => context.ExitProcess(status);
 
-    private static long ThreadExit(SyscallContext context, SyscallArguments args)
-    {
-        context.ExitThread(unchecked((int)args.Arg0));
-        return 0;
-    }
+    [SystemCall(SyscallNumbers.ThreadExit)]
+    private static partial void ThreadExit(SyscallContext context, int status);
+    private static partial void ThreadExit(SyscallContext context, int status) => context.ExitThread(status);
 
-    private static long Sleep(SyscallContext context, SyscallArguments args)
+    [SystemCall(SyscallNumbers.Sleep)]
+    private static partial long Sleep(SyscallContext context, ulong milliseconds);
+    private static partial long Sleep(SyscallContext context, ulong milliseconds)
     {
-        if (args.Arg0 > uint.MaxValue)
+        if (milliseconds > uint.MaxValue)
         {
             return SyscallError.InvalidArgument;
         }
 
-        context.Sleep((uint)args.Arg0);
+        context.Sleep((uint)milliseconds);
         return 0;
     }
 
-    private static long Read(SyscallContext context, SyscallArguments args)
+    [SystemCall(SyscallNumbers.Read)]
+    private static partial long Read(SyscallContext context, ulong fd, UserMemory<byte> target);
+    private static partial long Read(SyscallContext context, ulong fd, UserMemory<byte> target)
     {
-        if (args.Arg2 > int.MaxValue)
-        {
-            return SyscallError.InvalidArgument;
-        }
-
-        UserMemory<byte> target = context.GetMemory<byte>(args.Arg1, (int)args.Arg2);
         ProcessDescriptors? descriptors = context.GetOrCreateResources(ProcessDescriptors.Create);
-        return descriptors?.Read(args.Arg0, target, Math.Min(target.Length, MaxTransfer)) ?? SyscallError.TryAgain;
+        return descriptors?.Read(fd, target, Math.Min(target.Length, MaxTransfer)) ?? SyscallError.TryAgain;
     }
 
-    private static long Write(SyscallContext context, SyscallArguments args)
+    [SystemCall(SyscallNumbers.Write)]
+    private static partial long Write(SyscallContext context, ulong fd, UserMemory<byte> source);
+    private static partial long Write(SyscallContext context, ulong fd, UserMemory<byte> source)
     {
-        if (args.Arg2 > int.MaxValue)
-        {
-            return SyscallError.InvalidArgument;
-        }
-
-        UserMemory<byte> source = context.GetMemory<byte>(args.Arg1, (int)args.Arg2);
         ProcessDescriptors? descriptors = context.GetOrCreateResources(ProcessDescriptors.Create);
-        return descriptors?.Write(args.Arg0, source, Math.Min(source.Length, MaxTransfer)) ?? SyscallError.TryAgain;
+        return descriptors?.Write(fd, source, Math.Min(source.Length, MaxTransfer)) ?? SyscallError.TryAgain;
     }
 
-    private static long Open(SyscallContext context, SyscallArguments args)
+    [SystemCall(SyscallNumbers.Open)]
+    private static partial long Open(SyscallContext context, UserPointer<byte> name, ulong length, ulong flags, ulong mode);
+    private static partial long Open(SyscallContext context, UserPointer<byte> name, ulong length, ulong flags, ulong mode)
     {
-        if (args.Arg1 == 0)
+        if (length == 0)
         {
             return SyscallError.InvalidArgument;
         }
 
-        if (args.Arg1 > MaxPathBytes)
+        if (length > MaxPathBytes)
         {
             return SyscallError.NameTooLong;
         }
 
-        Span<byte> bytes = stackalloc byte[(int)args.Arg1];
-        if (!context.GetMemory<byte>(args.Arg0, bytes.Length).TryRead(bytes))
+        Span<byte> bytes = stackalloc byte[(int)length];
+        if (!name.GetMemory(bytes.Length).TryRead(bytes))
         {
             return SyscallError.BadAddress;
         }
@@ -108,13 +88,35 @@ public static class CommonSyscalls
         }
 
         ProcessDescriptors? descriptors = context.GetOrCreateResources(ProcessDescriptors.Create);
-        return descriptors?.Open(path, args.Arg2, args.Arg3) ?? SyscallError.TryAgain;
+        return descriptors?.Open(path, flags, mode) ?? SyscallError.TryAgain;
     }
 
-    private static long Close(SyscallContext context, SyscallArguments args) =>
-        context.GetOrCreateResources(ProcessDescriptors.Create)?.Close(args.Arg0) ?? SyscallError.TryAgain;
+    [SystemCall(SyscallNumbers.Close)]
+    private static partial long Close(SyscallContext context, ulong fd);
+    private static partial long Close(SyscallContext context, ulong fd) =>
+        context.GetOrCreateResources(ProcessDescriptors.Create)?.Close(fd) ?? SyscallError.TryAgain;
 
-    private static long Seek(SyscallContext context, SyscallArguments args) =>
-        context.GetOrCreateResources(ProcessDescriptors.Create)?.Seek(args.Arg0, unchecked((long)args.Arg1), args.Arg2)
-        ?? SyscallError.TryAgain;
+    [SystemCall(SyscallNumbers.Seek)]
+    private static partial long Seek(SyscallContext context, ulong fd, long offset, ulong origin);
+    private static partial long Seek(SyscallContext context, ulong fd, long offset, ulong origin) =>
+        context.GetOrCreateResources(ProcessDescriptors.Create)?.Seek(fd, offset, origin) ?? SyscallError.TryAgain;
+
+    [SystemCall(SyscallNumbers.Mmap)]
+    private static partial long Mmap(SyscallContext context, ulong length, UserProtection protection);
+    private static partial long Mmap(SyscallContext context, ulong length, UserProtection protection) =>
+        context.MapAnonymous(length, protection);
+
+    [SystemCall(SyscallNumbers.Munmap)]
+    private static partial long Munmap(SyscallContext context, ulong address, ulong length);
+    private static partial long Munmap(SyscallContext context, ulong address, ulong length) =>
+        context.Unmap(address, length);
+
+    [SystemCall(SyscallNumbers.Yield)]
+    private static partial void Yield(SyscallContext context);
+    private static partial void Yield(SyscallContext context) => context.Yield();
+
+    [SystemCall(SyscallNumbers.ThreadCreate)]
+    private static partial long ThreadCreate(SyscallContext context, ulong entry, ulong argument, ulong stackLength);
+    private static partial long ThreadCreate(SyscallContext context, ulong entry, ulong argument, ulong stackLength) =>
+        context.StartThread(entry, argument, stackLength);
 }

@@ -18,22 +18,42 @@ public static class SyscallDispatcher
     /// <summary>Registers a kernel-defined syscall in the extension range.</summary>
     public static void Register(ulong number, SyscallHandler handler)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(number, SyscallNumbers.FirstExtension);
-        RegisterBatch([(number, handler)]);
+        RegisterExtensions([(number, handler)]);
+    }
+
+    /// <summary>Registers a batch of kernel-defined syscalls in the extension range.</summary>
+    public static void RegisterExtensions(ReadOnlySpan<(ulong Number, SyscallHandler Handler)> registrations)
+    {
+        foreach (var (number, _) in registrations)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(number, SyscallNumbers.FirstExtension);
+        }
+
+        RegisterBatch(registrations);
     }
 
     internal static void RegisterBatch(ReadOnlySpan<(ulong Number, SyscallHandler Handler)> registrations)
     {
         using var interrupts = InternalCpu.DisableInterruptsScope();
-        foreach (var (number, handler) in registrations)
+        for (int i = 0; i < registrations.Length; i++)
         {
+            var (number, handler) = registrations[i];
             ArgumentNullException.ThrowIfNull(handler);
             if (s_handlers.ContainsKey(number))
             {
                 throw new InvalidOperationException($"System call {number} is already registered");
             }
+
+            foreach (var (other, _) in registrations[..i])
+            {
+                if (number == other)
+                {
+                    throw new InvalidOperationException($"System call {number} is already registered");
+                }
+            }
         }
 
+        s_handlers.EnsureCapacity(checked(s_handlers.Count + registrations.Length));
         foreach (var (number, handler) in registrations)
         {
             s_handlers.Add(number, handler);
