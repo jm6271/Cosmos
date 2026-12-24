@@ -15,7 +15,7 @@ using TR = Cosmos.TestRunner.Framework.TestRunner;
 
 namespace Cosmos.Kernel.Tests.Userland;
 
-public sealed unsafe partial class Kernel : System.Kernel
+public sealed unsafe partial class Kernel : Cosmos.Kernel.System.Kernel
 {
     private const byte Running = 42;
     private const byte StopSpinning = 43;
@@ -86,7 +86,7 @@ public sealed unsafe partial class Kernel : System.Kernel
 
     protected override void BeforeRun()
     {
-        TR.Start("User-mode threads, processes and syscalls", expectedTests: 15);
+        TR.Start("User-mode threads, processes, syscalls and ELF loading", expectedTests: 18);
         TR.Run("UserThread_TimerPreemptsAndResumes", TestPreemption);
         TR.Run("UserThread_InvalidInstructionTerminates", () => CheckFault(InvalidInstruction, InvalidOpcode));
         TR.Run("UserThread_PrivilegedInstructionTerminates", TestPrivilegedInstruction);
@@ -104,6 +104,9 @@ public sealed unsafe partial class Kernel : System.Kernel
         TR.Run("Syscalls_AnonymousMappings", TestMappingSyscalls);
         TR.Run("Syscalls_ThreadCreationAndExit", TestThreadSyscalls);
         TR.Run("Syscalls_VfsIoAndExitCleanup", TestVfsSyscalls);
+        TR.Run("Elf_LoadsAndStarts", TestElfLoad);
+        TR.Run("Elf_WrongMachineAndUnknownMagic_Rejected", TestElfRejection);
+        TR.Run("Elf_FailedLaunchReclaimsPages", TestElfRollback);
         TR.Finish();
     }
 

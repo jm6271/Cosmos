@@ -17,6 +17,7 @@
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../Cosmos.TestRunner.Framework/Cosmos.TestRunner.Framework.csproj" />
     <Compile Include="../Cosmos.Kernel.Tests.Fat/MemoryBlockDevice.cs" Link="MemoryBlockDevice.cs" />
+    <Compile Include="../../Cosmos.Kernel.Tests.System/Processes/ElfTestImage.cs" Link="ElfTestImage.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(DefineConstants)' != '' AND $(DefineConstants.Contains('ARCH_X64'))">

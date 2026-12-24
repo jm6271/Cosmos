@@ -821,6 +821,10 @@ Cosmos.Kernel.System.Network.UdpClient.UdpClient() -> void
 Cosmos.Kernel.System.Network.UdpClient.UdpClient(Cosmos.Kernel.System.Network.Address! dest, int destPort) -> void
 Cosmos.Kernel.System.Network.UdpClient.UdpClient(int localPort) -> void
 Cosmos.Kernel.System.Power
+Cosmos.Kernel.System.Processes.ExecutableProcess
+Cosmos.Kernel.System.Processes.ExecutableProcess.ExitStatus.get -> int?
+Cosmos.Kernel.System.Processes.ExecutableProcess.Id.get -> uint
+Cosmos.Kernel.System.Processes.ExecutableProcess.WaitForExit(uint timeoutMilliseconds, out int status) -> bool
 Cosmos.Kernel.System.Sessions.ConsoleSession
 Cosmos.Kernel.System.Sessions.ConsoleSession.Close() -> void
 Cosmos.Kernel.System.Sessions.ConsoleSession.Cols.get -> int
@@ -1104,6 +1108,7 @@ static Cosmos.Kernel.System.Power.Halt() -> void
 static Cosmos.Kernel.System.Power.IsSupported.get -> bool
 static Cosmos.Kernel.System.Power.Reboot() -> void
 static Cosmos.Kernel.System.Power.Shutdown() -> void
+static Cosmos.Kernel.System.Processes.ExecutableProcess.TryStart(string! path, out Cosmos.Kernel.System.Processes.ExecutableProcess? process, System.ReadOnlySpan<string!> arguments = default(System.ReadOnlySpan<string!>), System.ReadOnlySpan<string!> environment = default(System.ReadOnlySpan<string!>)) -> bool
 static Cosmos.Kernel.System.Sessions.SessionManager.Active.get -> Cosmos.Kernel.System.Sessions.ConsoleSession?
 static Cosmos.Kernel.System.Sessions.SessionManager.CreateVirtualConsole() -> Cosmos.Kernel.System.Sessions.ConsoleSession!
 static Cosmos.Kernel.System.Sessions.SessionManager.Current.get -> Cosmos.Kernel.System.Sessions.ConsoleSession?

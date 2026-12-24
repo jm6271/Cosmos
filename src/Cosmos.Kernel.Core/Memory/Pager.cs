@@ -13,6 +13,8 @@ internal static unsafe class Pager
 
     private static IPagerBackend? s_backend;
 
+    internal static ulong UserLimit => s_backend?.UserLimit ?? 0;
+
     public static void RegisterBackend(IPagerBackend backend)
     {
         s_backend = backend;

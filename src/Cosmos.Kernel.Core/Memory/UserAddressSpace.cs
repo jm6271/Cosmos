@@ -301,6 +301,36 @@ internal sealed unsafe class UserAddressSpace
         }
     }
 
+    // Image construction writes through the direct map before any thread owns the space.
+    // The loader discards the space if a write cannot be completed.
+    internal bool WriteInitialMemory(ulong address, ReadOnlySpan<byte> source)
+    {
+        using var pageTables = PageTableLock.Acquire();
+        if (_root == 0 || _threadCount != 0 || s_active == this ||
+            address < PageSize || address >= UserLimit || (ulong)source.Length > UserLimit - address)
+        {
+            return false;
+        }
+
+        while (!source.IsEmpty)
+        {
+            ulong offset = address & (PageSize - 1);
+            if (!_backend.QueryUserPage(_root, address - offset, out UserPageMapping mapping) ||
+                !mapping.Owned || (mapping.Flags & (PageFlags.Writable | PageFlags.Device)) != PageFlags.Writable)
+            {
+                return false;
+            }
+
+            int count = Math.Min(source.Length, (int)(PageSize - offset));
+            void* target = (void*)(mapping.Frame.Value + AddressSpace.HhdmOffset + offset);
+            source[..count].CopyTo(new Span<byte>(target, count));
+            source = source[count..];
+            address += (ulong)count;
+        }
+
+        return true;
+    }
+
     private bool CopyUser(ulong address, byte* buffer, int length, bool write)
     {
         // Keep translations stable from the full permission check to the
