@@ -53,7 +53,14 @@ mkdir -p "$work" "$(dirname "$archive")"
 if [[ ! -f "$archive" ]]; then
     download=$(mktemp "$archive.XXXXXX")
     trap 'rm -f -- "$download"' EXIT
-    curl --fail --location --retry 2 "https://sourceware.org/pub/newlib/newlib-$version.tar.gz" -o "$download"
+    curl_args=(--fail --location --retry 2)
+    # Windows curl uses Schannel, which can fail behind a proxy when the
+    # certificate revocation endpoint is unreachable. Keep normal certificate
+    # chain validation enabled while skipping only that unavailable check.
+    if curl -V | head -n1 | grep -qi schannel; then
+        curl_args+=(--ssl-no-revoke)
+    fi
+    curl "${curl_args[@]}" "https://sourceware.org/pub/newlib/newlib-$version.tar.gz" -o "$download"
     printf '%s  %s\n' "$checksum" "$download" | sha256sum -c -
     mv -f "$download" "$archive"
     trap - EXIT
@@ -74,10 +81,21 @@ fi
 mkdir -p "$work/build"
 cd "$work/build"
 common_flags=(-O2 -g0 -ffreestanding -fno-stack-protector -fno-pic -fno-pie)
+cc=clang
+# Newlib's generated make rules do not quote the compiler command. On Windows,
+# clang is often installed under "Program Files", so route it through a
+# no-space wrapper while keeping the actual path quoted inside the wrapper.
+clang_path=$(command -v clang)
+if [[ "$clang_path" =~ [[:space:]] ]]; then
+    cc_wrapper="$work/clang-wrapper"
+    printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$clang_path" > "$cc_wrapper"
+    chmod +x "$cc_wrapper"
+    cc=$cc_wrapper
+fi
 
 # LLD supports ELF init and fini arrays. Set the configure result explicitly
 # because LLVM toolchains on Windows need not ship a readelf executable.
-CC="clang --target=$target -Itarg-include -I$source_dir/newlib/libc/include" \
+CC="$cc --target=$target -Itarg-include -I$source_dir/newlib/libc/include" \
     AR=llvm-ar RANLIB=llvm-ranlib NM=llvm-nm LD=ld.lld \
     CFLAGS="${common_flags[*]} -std=gnu11" LDFLAGS="-fuse-ld=lld -nostdlib -static -Wl,-e,main" \
     newlib_cv_initfinit_array=yes \

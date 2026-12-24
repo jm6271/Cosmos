@@ -476,3 +476,7 @@ global.json
 
 # The audio disk image `cosmos run --audio` builds for the DevKernel.
 disk-audio.img
+
+# Local CA for the dev container.
+/.devcontainer/local-ca.crt
+.devcontainer/devcontainer-lock.json

@@ -4,7 +4,7 @@
     "rollForward": "latestFeature"
   },
   "msbuild-sdks": {
-    "Cosmos.Sdk": "3.0.104.20261223"
+    "Cosmos.Sdk": "3.0.104.20261224"
   }
 }
 

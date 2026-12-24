@@ -111,15 +111,16 @@ ls -la artifacts/package/release/Cosmos.Kernel.Boot.*.nupkg
 echo "Building and packing architecture-specific Core bridge packages..."
 dotnet build src/Cosmos.Kernel.Core.X64/Cosmos.Kernel.Core.X64.csproj -c Release -p:GeneratePackageOnBuild=false
 dotnet pack src/Cosmos.Kernel.Core.X64/Cosmos.Kernel.Core.X64.csproj -c Release --no-build -o artifacts/package/release
-dotnet build src/Cosmos.Kernel.Core.ARM64/Cosmos.Kernel.Core.ARM64.csproj -c Release -p:GeneratePackageOnBuild=false
-dotnet pack src/Cosmos.Kernel.Core.ARM64/Cosmos.Kernel.Core.ARM64.csproj -c Release --no-build -o artifacts/package/release
+# Pass the architecture to project references so shared Core uses the ARM64 IRQContext.
+dotnet build src/Cosmos.Kernel.Core.ARM64/Cosmos.Kernel.Core.ARM64.csproj -c Release -p:GeneratePackageOnBuild=false -p:CosmosArch=arm64
+dotnet pack src/Cosmos.Kernel.Core.ARM64/Cosmos.Kernel.Core.ARM64.csproj -c Release --no-build -o artifacts/package/release -p:CosmosArch=arm64
 
 # Architecture-specific HAL packages (build first, then pack)
 echo "Building and packing architecture-specific HAL packages..."
 dotnet build src/Cosmos.Kernel.HAL.X64/Cosmos.Kernel.HAL.X64.csproj -c Release -p:GeneratePackageOnBuild=false
 dotnet pack src/Cosmos.Kernel.HAL.X64/Cosmos.Kernel.HAL.X64.csproj -c Release --no-build -o artifacts/package/release
-dotnet build src/Cosmos.Kernel.HAL.ARM64/Cosmos.Kernel.HAL.ARM64.csproj -c Release -p:GeneratePackageOnBuild=false
-dotnet pack src/Cosmos.Kernel.HAL.ARM64/Cosmos.Kernel.HAL.ARM64.csproj -c Release --no-build -o artifacts/package/release
+dotnet build src/Cosmos.Kernel.HAL.ARM64/Cosmos.Kernel.HAL.ARM64.csproj -c Release -p:GeneratePackageOnBuild=false -p:CosmosArch=arm64
+dotnet pack src/Cosmos.Kernel.HAL.ARM64/Cosmos.Kernel.HAL.ARM64.csproj -c Release --no-build -o artifacts/package/release -p:CosmosArch=arm64
 
 echo "Verifying HAL packages..."
 ls -la artifacts/package/release/Cosmos.Kernel.HAL.X64.*.nupkg
@@ -155,16 +156,20 @@ stage_multiarch() {
     done
 }
 
+# Disable C# Dev Kit's build-time cache for both RID builds. Its outer build
+# writes a stamp to an intermediate directory that the inner builds don't create.
 # Build all multi-arch packages for x64
 echo "Building all multi-arch packages for x64..."
-dotnet build src/Cosmos.Kernel/Cosmos.Kernel.csproj -c Release -r linux-x64 -p:CosmosArch=x64 --no-incremental
+dotnet build src/Cosmos.Kernel/Cosmos.Kernel.csproj -c Release -r linux-x64 \
+    -p:CosmosArch=x64 -p:EnableProjectDataOnBuild=false --no-incremental
 
 echo "Staging x64 builds..."
 stage_multiarch x64
 
 # Build all multi-arch packages for arm64
 echo "Building all multi-arch packages for arm64..."
-dotnet build src/Cosmos.Kernel/Cosmos.Kernel.csproj -c Release -r linux-arm64 -p:CosmosArch=arm64 --no-incremental
+dotnet build src/Cosmos.Kernel/Cosmos.Kernel.csproj -c Release -r linux-arm64 \
+    -p:CosmosArch=arm64 -p:EnableProjectDataOnBuild=false --no-incremental
 
 echo "Staging arm64 builds..."
 stage_multiarch arm64
@@ -189,10 +194,32 @@ dotnet pack src/Cosmos.Kernel.SystemCall/Cosmos.Kernel.SystemCall.csproj -c Rele
 dotnet pack src/Cosmos.Kernel.SystemCall.Common/Cosmos.Kernel.SystemCall.Common.csproj -c Release -o artifacts/package/release -p:GeneratePackageOnBuild=false
 dotnet pack src/Cosmos.Kernel.SystemCall.SourceGenerator/Cosmos.Kernel.SystemCall.SourceGenerator.csproj -c Release -o artifacts/package/release -p:GeneratePackageOnBuild=false
 
-# SDK and Templates
+# SDK and Templates (the Userland test kernel uses Cosmos.Sdk as its project SDK)
 echo "Building SDK and Templates..."
 dotnet build src/Cosmos.Sdk/Cosmos.Sdk.csproj -c Release --no-incremental
 dotnet build src/Cosmos.Build.Templates/Cosmos.Build.Templates.csproj -c Release --no-incremental
+
+# Newlib runtime package (builds both x64 and ARM64 sysroots into one NuGet package).
+echo "Building and packing Newlib..."
+NEWLIB_HEADER="$PWD/artifacts/userland-newlib/cosmos_syscalls.h"
+mkdir -p "$(dirname "$NEWLIB_HEADER")"
+export NUGET_PACKAGES="$(mktemp -d "${TMPDIR:-/tmp}/cosmos-newlib-nuget.XXXXXX")"
+# BuildOnlySettings lets Roslyn create its generated sources directory on a clean compile.
+dotnet build tests/Kernels/Cosmos.Kernel.Tests.Userland/Cosmos.Kernel.Tests.Userland.csproj \
+  -t:BuildOnlySettings,Compile -c Release -p:CosmosArch=x64 -p:RestoreDisableParallel=true \
+  -p:CosmosSyscallHeaderPath="$NEWLIB_HEADER"
+test -f "$NEWLIB_HEADER"
+bash src/Cosmos.Userland.Newlib/build.sh x64 "$NEWLIB_HEADER"
+bash src/Cosmos.Userland.Newlib/build.sh arm64 "$NEWLIB_HEADER"
+CLANG_RESOURCE_DIR=$(clang --print-resource-dir)
+LLVM_ROOT=$(dirname "$(dirname "$(dirname "$CLANG_RESOURCE_DIR")")")
+CLANG_LICENSE=$(find "$LLVM_ROOT" -path '*/share/doc/clang/LICENSE.TXT' -print -quit)
+if [[ -z "$CLANG_LICENSE" ]]; then
+  echo "ERROR: could not find Clang's compiler-rt LICENSE.TXT" >&2
+  exit 1
+fi
+dotnet pack src/Cosmos.Userland.Newlib/Cosmos.Userland.Newlib.csproj -c Release \
+  -o artifacts/package/release -p:CosmosNewlibCompilerRtLicense="$CLANG_LICENSE"
 
 # List all created packages
 echo "=== Created packages ==="
