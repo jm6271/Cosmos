@@ -107,7 +107,7 @@ internal static unsafe partial class GarbageCollector
             nuint stackEnd;
             if (current is not null && current.StackBase != 0 && current.StackSize != 0)
             {
-                stackEnd = current.StackBase + current.StackSize;
+                stackEnd = GetKernelStackEnd(current);
             }
             else
             {
@@ -238,7 +238,7 @@ internal static unsafe partial class GarbageCollector
         nuint stackEnd;
         if (thread.StackBase != 0 && thread.StackSize != 0)
         {
-            stackEnd = thread.StackBase + thread.StackSize;
+            stackEnd = GetKernelStackEnd(thread);
         }
         else if (stackStart != 0 && thread.CpuId == 0 && thread.IsIdle)
         {
@@ -266,6 +266,14 @@ internal static unsafe partial class GarbageCollector
         {
             ScanMemoryRange((nint*)stackStart, (nint*)stackEnd);
         }
+    }
+
+    private static nuint GetKernelStackEnd(SchedulerThread thread)
+    {
+        nuint end = thread.StackBase + thread.StackSize;
+        // A user transition saves the outer user frame at the kernel stack top.
+        // Keep its user registers out of scans of suspended kernel code.
+        return thread.Process is null ? end : end - Scheduler.ThreadContext.Size;
     }
 
     /// <summary>

@@ -621,7 +621,7 @@ public static class SchedulerManager
             // Ready thread is queued and a Running one is on its CPU, and
             // the run queue must never hold a thread twice (see
             // ScheduleFromInterrupt for what a second entry does).
-            if (thread.State == SchedulerThreadState.Ready || thread.State == SchedulerThreadState.Running)
+            if (thread.State is SchedulerThreadState.Ready or SchedulerThreadState.Running or SchedulerThreadState.Dead)
             {
                 return;
             }
@@ -671,7 +671,7 @@ public static class SchedulerManager
         }
     }
 
-    internal static void ExitThread(uint cpuId, SchedulerThread thread)
+    internal static void ExitThread(uint cpuId, SchedulerThread thread, int status = UserThread.KilledExitStatus)
     {
         ThrowIfCpuStateNotInitialized();
         ThrowIfSchedulerNotSet();
@@ -718,6 +718,11 @@ public static class SchedulerManager
 
         using (InternalCpu.DisableInterruptsScope())
         {
+            if (thread.Process is not null && thread.ExitStatus.HasValue)
+            {
+                return;
+            }
+
             PerCpuState state = s_cpuStates[cpuId];
 
             // Return TLAB and track unused bytes before unregistering
@@ -734,6 +739,13 @@ public static class SchedulerManager
             thread.State = SchedulerThreadState.Dead;
             s_currentScheduler.OnThreadExit(state, thread);
             UnregisterThread(thread);
+            if (thread.Process is { } process)
+            {
+                thread.ExitStatus = status;
+                process.OnThreadExit(thread, status);
+                UserThread.EnqueueForReaping(thread);
+            }
+
             Serial.WriteString("[SCHED] ExitThread: OnThreadExit done\n");
         }
     }
@@ -1140,16 +1152,18 @@ public static class SchedulerManager
         }
 
         PerCpuState state = s_cpuStates[cpuId];
-        if (state.CurrentThread is null)
+        if (state.CurrentThread is not { } current)
         {
             return;
         }
+
+        UserThread.ReapExitedThread(current);
 
         // Check and wake up sleeping threads whose timeout has expired
         CheckSleepingThreads(elapsedNs);
 
         // Update timing and check if preemption needed
-        bool needsReschedule = s_currentScheduler.OnTick(state, state.CurrentThread, elapsedNs);
+        bool needsReschedule = s_currentScheduler.OnTick(state, current, elapsedNs);
 
         if (needsReschedule)
         {

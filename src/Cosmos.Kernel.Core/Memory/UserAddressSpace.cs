@@ -22,6 +22,7 @@ internal sealed unsafe class UserAddressSpace
         public ulong Start;
         public ulong End;
         public ulong MappedPages;
+        public bool IsThreadStack;
         public Reservation? Next;
     }
 
@@ -184,7 +185,7 @@ internal sealed unsafe class UserAddressSpace
     {
         using var pageTables = PageTableLock.Acquire();
         Reservation? reservation = FindReservation(address, pageCount, out ulong end);
-        if (reservation is null || !HasMappingState(address.Value, end, mapped: true))
+        if (reservation is null || reservation.IsThreadStack || !HasMappingState(address.Value, end, mapped: true))
         {
             return false;
         }
@@ -198,7 +199,7 @@ internal sealed unsafe class UserAddressSpace
     {
         using var pageTables = PageTableLock.Acquire();
         if ((permissions & ~(Permissions | PageFlags.User)) != 0 || (permissions & Permissions) == Permissions ||
-            FindReservation(address, pageCount, out ulong end) is null ||
+            FindReservation(address, pageCount, out ulong end) is not { IsThreadStack: false } ||
             !HasMappingState(address.Value, end, mapped: true))
         {
             return false;
@@ -260,27 +261,54 @@ internal sealed unsafe class UserAddressSpace
         return true;
     }
 
-    internal bool TryAttachThread(VirtualAddress entry, VirtualAddress stackTop)
+    internal bool TryAttachThread(VirtualAddress entry, VirtualAddress stackBase, VirtualAddress stackPointer,
+        out VirtualAddress stackEnd)
     {
         using var pageTables = PageTableLock.Acquire();
+        stackEnd = default;
+        Reservation? stack = FindReservation(stackBase, 1, out _);
         if (_root == 0 || entry.Value >= _backend.UserLimit ||
-            stackTop.Value == 0 || stackTop.Value > _backend.UserLimit ||
+            stack is null || stack.Start != stackBase.Value || stack.IsThreadStack ||
+            stackPointer.Value <= stack.Start || stackPointer.Value > stack.End ||
             !_backend.QueryUserPage(_root, entry.Value, out UserPageMapping code) ||
-            (code.Flags & PageFlags.Executable) == 0 ||
-            !_backend.QueryUserPage(_root, stackTop.Value - 1, out UserPageMapping stack) ||
-            (stack.Flags & PageFlags.Writable) == 0)
+            (code.Flags & PageFlags.Executable) == 0)
         {
             return false;
         }
 
+        for (ulong va = stack.Start; va < stack.End; va += PageSize)
+        {
+            if (!_backend.QueryUserPage(_root, va, out UserPageMapping page) ||
+                !page.Owned || (page.Flags & PageFlags.Writable) == 0)
+            {
+                return false;
+            }
+        }
+
+        stack.IsThreadStack = true;
         _threadCount++;
+        stackEnd = VirtualAddress.From(stack.End);
         return true;
     }
 
-    internal void DetachThread()
+    internal void ReleaseThreadStack(VirtualAddress stackBase)
     {
         using var pageTables = PageTableLock.Acquire();
-        _threadCount--;
+        ref Reservation? link = ref _reservations;
+        while (link is { } stack)
+        {
+            if (stack.Start == stackBase.Value && stack.IsThreadStack)
+            {
+                UnmapPages(stack.Start, stack.End);
+                link = stack.Next;
+                _threadCount--;
+                return;
+            }
+
+            link = ref stack.Next;
+        }
+
+        Panic.Halt("Could not release the user thread's stack reservation");
     }
 
     private Reservation? FindReservation(VirtualAddress address, ulong count, out ulong end)

@@ -76,7 +76,13 @@ public sealed unsafe class SchedulerThread : SchedulerExtensible
     /// </summary>
     internal nuint InstructionPointer { get; set; }
 
-    internal UserAddressSpace? UserSpace;
+    internal UserProcess? Process;
+    internal UserAddressSpace? UserSpace => Process?.AddressSpace;
+    internal VirtualAddress UserStackBase;
+    internal VirtualAddress UserStackEnd;
+    internal SchedulerThread? NextProcessThread;
+    internal SchedulerThread? NextReapThread;
+    internal int? ExitStatus;
     internal UserFault Fault;
     internal UserAccessFixup AccessFixup;
 

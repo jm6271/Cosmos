@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Cosmos.Kernel.Core.CPU;
 using Cosmos.Kernel.Core.Memory;
+using Cosmos.Kernel.Core.Memory.GarbageCollector;
 using Cosmos.Kernel.Core.Scheduler;
 using Cosmos.TestRunner.Framework;
 using TR = Cosmos.TestRunner.Framework.TestRunner;
@@ -16,6 +17,9 @@ public sealed unsafe partial class Kernel : System.Kernel
 {
     private const byte Running = 42;
     private const byte StopSpinning = 43;
+    private const ulong CounterPage = 0x40000;
+    private const int CounterStackOffset = 16;
+    private const int CounterStopOffset = 4;
 
     [LibraryImport("*", EntryPoint = "_test_user_access_labels")]
     [SuppressGCTransition]
@@ -44,6 +48,16 @@ public sealed unsafe partial class Kernel : System.Kernel
          0x3f, 0xac, 0x00, 0x71,  // cmp w1, #43
          0xc1, 0xff, 0xff, 0x54,  // b.ne loop
          0, 0, 0, 0];             // udf #0
+    private static ReadOnlySpan<byte> Count =>
+        [0xe0, 0x03, 0x40, 0xb9,  // ldr w0, [sp]
+         0x81, 0x00, 0xa0, 0xd2,  // mov x1, #0x40000
+         0x00, 0x00, 0x01, 0x8b,  // add x0, x0, x1
+         0x02, 0x00, 0x40, 0xb9,  // loop: ldr w2, [x0]
+         0x42, 0x04, 0x00, 0x11,  // add w2, w2, #1
+         0x02, 0x00, 0x00, 0xb9,  // str w2, [x0]
+         0xe2, 0x13, 0x40, 0x39,  // ldrb w2, [sp, #4]
+         0x82, 0xff, 0xff, 0x34,  // cbz w2, loop
+         0, 0, 0, 0];             // udf #0
 #else
     private const int StackMarkerOffset = 8;
     private const int LoopFaultOffset = 8;
@@ -59,16 +73,26 @@ public sealed unsafe partial class Kernel : System.Kernel
          0x80, 0x3c, 0x24, 0x2b,  // loop: cmp byte ptr [rsp], 43
          0x75, 0xfa,              // jne loop
          0x0f, 0x0b];             // ud2
+    private static ReadOnlySpan<byte> Count =>
+        [0x8b, 0x04, 0x24,              // mov eax, [rsp]
+         0x05, 0x00, 0x00, 0x04, 0x00,  // add eax, 0x40000
+         0xff, 0x00,                    // loop: inc dword ptr [rax]
+         0x80, 0x7c, 0x24, 0x04, 0x00,  // cmp byte ptr [rsp + 4], 0
+         0x74, 0xf7,                    // je loop
+         0x0f, 0x0b];                   // ud2
 #endif
 
     protected override void BeforeRun()
     {
-        TR.Start("User-mode entry and fault containment", expectedTests: 5);
+        TR.Start("User-mode threads and processes", expectedTests: 8);
         TR.Run("UserThread_TimerPreemptsAndResumes", TestPreemption);
         TR.Run("UserThread_InvalidInstructionTerminates", () => CheckFault(InvalidInstruction, InvalidOpcode));
         TR.Run("UserThread_PrivilegedInstructionTerminates", TestPrivilegedInstruction);
         TR.Run("UserThread_WriteToExecutablePageTerminates", TestWriteCode);
         TR.Run("KernelUserAccess_RecoversFromUnmappedRead", TestUserAccessFixup);
+        TR.Run("UserProcess_ThreadsShareSpaceAndReapIndividually", TestSharedProcess);
+        TR.Run("UserProcess_IsolationSurvivesCollection", TestIsolationAndCollection);
+        TR.Run("UserProcess_KillsThreadsAndReclaimsSpace", TestProcessExit);
         TR.Finish();
     }
 
@@ -159,40 +183,168 @@ public sealed unsafe partial class Kernel : System.Kernel
         Assert.True(consumed);
     }
 
+    private static void TestSharedProcess()
+    {
+        using var stub = new Stub(Count);
+        UserAddressSpace space = stub.Process.AddressSpace;
+        Assert.True(space.Reserve(1, out VirtualAddress counters, VirtualAddress.From(CounterPage)));
+        Assert.True(space.MapAnonymous(counters, 1, PageFlags.Writable));
+        Assert.True(space.Query(counters, out UserPageMapping counterMapping));
+        uint* values = (uint*)(counterMapping.Frame.Value + AddressSpace.HhdmOffset);
+        VirtualAddress secondStack = MapStack(space, out byte* secondStackEnd);
+        VirtualAddress secondTop = VirtualAddress.From(secondStack.Value + Pager.PageSize);
+        byte* firstArgs = stub.StackEnd - CounterStackOffset;
+        byte* secondArgs = secondStackEnd - CounterStackOffset;
+        *(uint*)secondArgs = sizeof(uint);
+        VirtualAddress firstSp = VirtualAddress.From(stub.StackTop.Value - CounterStackOffset);
+        VirtualAddress secondSp = VirtualAddress.From(secondTop.Value - CounterStackOffset);
+        Assert.True(stub.Process.TryStartThread(stub.Entry, stub.StackBase, firstSp, out stub.Thread));
+        Assert.False(stub.Process.TryStartThread(stub.Entry, stub.StackBase, stub.StackTop, out _));
+        Assert.True(stub.Process.TryStartThread(stub.Entry, secondStack, secondSp, out SchedulerThread? sibling));
+
+        long deadline = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
+        while ((Volatile.Read(ref values[0]) == 0 || Volatile.Read(ref values[1]) == 0) &&
+            Stopwatch.GetTimestamp() < deadline)
+        {
+        }
+
+        Assert.True(Volatile.Read(ref values[0]) != 0 && Volatile.Read(ref values[1]) != 0);
+        Assert.True(stub.Thread!.Process == sibling!.Process);
+        Assert.True(stub.Thread.StackBase != sibling.StackBase);
+        Assert.Equal(secondTop.Value, sibling.UserStackEnd.Value);
+        Assert.False(stub.Process.WaitForExit(0, out _));
+
+        Volatile.Write(ref firstArgs[CounterStopOffset], (byte)1);
+        stub.WaitForFault();
+        deadline = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
+        while (space.Query(stub.StackBase, out _) && Stopwatch.GetTimestamp() < deadline)
+        {
+        }
+
+        Assert.False(space.Query(stub.StackBase, out _));
+        Assert.Equal((nuint)0, stub.Thread.StackBase);
+        Assert.True(stub.Process.State == UserProcessState.Running);
+
+        Volatile.Write(ref secondArgs[CounterStopOffset], (byte)1);
+        Assert.True(stub.Process.WaitForExit(5000, out int status));
+        Assert.Equal(UserThread.FaultExitStatus, status);
+        Assert.False(space.Query(stub.Entry, out _));
+    }
+
+    private static void TestIsolationAndCollection()
+    {
+        using var first = new Stub(Spin);
+        using var second = new Stub(Spin);
+        Assert.True(first.Process.Id != second.Process.Id);
+        Assert.Equal(first.Entry.Value, second.Entry.Value);
+        Assert.Equal(first.StackBase.Value, second.StackBase.Value);
+        first.Start();
+        second.Start();
+        WaitForMarker(first.StackEnd);
+        WaitForMarker(second.StackEnd);
+
+        Volatile.Write(ref *(first.StackEnd - StackMarkerOffset), (byte)(Running - 1));
+        GarbageCollector.Collect();
+        Assert.Equal((byte)(Running - 1), Volatile.Read(ref *(first.StackEnd - StackMarkerOffset)));
+        Assert.Equal(Running, Volatile.Read(ref *(second.StackEnd - StackMarkerOffset)));
+
+        Volatile.Write(ref *(first.StackEnd - StackMarkerOffset), StopSpinning);
+        Assert.True(first.Process.WaitForExit(5000, out _));
+        Assert.True(second.Process.State == UserProcessState.Running);
+        Volatile.Write(ref *(second.StackEnd - StackMarkerOffset), StopSpinning);
+        Assert.True(second.Process.WaitForExit(5000, out _));
+    }
+
+    private static void TestProcessExit()
+    {
+        ulong freeBefore = GetFreePageCount();
+        using var stub = new Stub(Spin);
+        UserAddressSpace space = stub.Process.AddressSpace;
+        VirtualAddress secondStack = MapStack(space, out _);
+        VirtualAddress secondTop = VirtualAddress.From(secondStack.Value + Pager.PageSize);
+        nuint kernelStack;
+        SchedulerThread? sibling;
+        stub.Start();
+        WaitForMarker(stub.StackEnd);
+        using (InternalCpu.DisableInterruptsScope())
+        {
+            Assert.True(stub.Process.TryStartThread(stub.Entry, secondStack, secondTop, out sibling));
+            kernelStack = stub.Thread!.StackBase;
+            Assert.True(stub.Process.TryExit(37));
+            Assert.True(stub.Process.State == UserProcessState.Exiting);
+            Assert.False(stub.Process.TryStartThread(stub.Entry, secondStack, secondTop, out _));
+            Assert.True(stub.Thread.State == SchedulerThreadState.Dead);
+            Assert.True(sibling!.ExitStatus == 37);
+        }
+
+        Assert.True(stub.Process.WaitForExit(5000, out int status));
+        Assert.Equal(37, status);
+        Assert.True(stub.Process.State == UserProcessState.Exited);
+        Assert.Equal(freeBefore, GetFreePageCount());
+        Assert.False(space.Reserve(1, out _), "The process root must already be destroyed");
+        Assert.True(PageAllocator.GetPageType((void*)kernelStack) == PageType.Empty);
+        Assert.Equal((nuint)0, sibling!.StackBase);
+    }
+
+    private static ulong GetFreePageCount()
+    {
+        PageAllocator.GetPageCountsByType(out ulong free, out _, out _, out _, out _, out _, out _, out _,
+            out _, out _, out _);
+        return free;
+    }
+
+    private static void WaitForMarker(byte* stackEnd)
+    {
+        long deadline = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
+        while (Volatile.Read(ref *(stackEnd - StackMarkerOffset)) != Running && Stopwatch.GetTimestamp() < deadline)
+        {
+        }
+
+        Assert.Equal(Running, Volatile.Read(ref *(stackEnd - StackMarkerOffset)));
+    }
+
+    private static VirtualAddress MapStack(UserAddressSpace space, out byte* stackEnd)
+    {
+        Assert.True(space.Reserve(1, out VirtualAddress stack));
+        Assert.True(space.MapAnonymous(stack, 1, PageFlags.Writable));
+        Assert.True(space.Query(stack, out UserPageMapping data));
+        stackEnd = (byte*)(data.Frame.Value + AddressSpace.HhdmOffset + Pager.PageSize);
+        return stack;
+    }
+
     private sealed class Stub : IDisposable
     {
-        private readonly UserAddressSpace _space;
-        private readonly VirtualAddress _stackTop;
+        internal readonly UserProcess Process;
+        internal readonly VirtualAddress StackBase;
+        internal readonly VirtualAddress StackTop;
         internal readonly VirtualAddress Entry;
         internal readonly byte* StackEnd;
         internal SchedulerThread? Thread;
 
         internal Stub(ReadOnlySpan<byte> code)
         {
-            _space = Pager.CreateIsolated() ?? throw new InvalidOperationException("Could not create a user address space");
+            Process = UserProcess.Create() ?? throw new InvalidOperationException("Could not create a user process");
+            UserAddressSpace space = Process.AddressSpace;
             try
             {
-                Assert.True(_space.Reserve(1, out Entry));
-                Assert.True(_space.MapAnonymous(Entry, 1, PageFlags.Writable));
-                Assert.True(_space.Query(Entry, out UserPageMapping text));
+                Assert.True(space.Reserve(1, out Entry));
+                Assert.True(space.MapAnonymous(Entry, 1, PageFlags.Writable));
+                Assert.True(space.Query(Entry, out UserPageMapping text));
                 code.CopyTo(new Span<byte>((void*)(text.Frame.Value + AddressSpace.HhdmOffset), code.Length));
-                Assert.True(_space.Protect(Entry, 1, PageFlags.Executable));
-                Assert.True(_space.Reserve(1, out VirtualAddress stack));
-                Assert.True(_space.MapAnonymous(stack, 1, PageFlags.Writable));
-                Assert.True(_space.Query(stack, out UserPageMapping data));
-                _stackTop = VirtualAddress.From(stack.Value + Pager.PageSize);
-                StackEnd = (byte*)(data.Frame.Value + AddressSpace.HhdmOffset + Pager.PageSize);
+                Assert.True(space.Protect(Entry, 1, PageFlags.Executable));
+                StackBase = MapStack(space, out StackEnd);
+                StackTop = VirtualAddress.From(StackBase.Value + Pager.PageSize);
             }
             catch
             {
-                _space.Destroy();
+                Process.TryExit(1);
                 throw;
             }
         }
 
         internal void Start()
         {
-            Assert.True(UserThread.TryStart(_space, Entry, _stackTop, out Thread));
+            Assert.True(Process.TryStartThread(Entry, StackBase, StackTop, out Thread));
         }
 
         internal UserFault WaitForFault()
@@ -204,17 +356,18 @@ public sealed unsafe partial class Kernel : System.Kernel
             }
 
             Assert.True(thread.State == SchedulerThreadState.Dead, "The faulting thread must exit");
+            Assert.True(thread.ExitStatus == UserThread.FaultExitStatus);
             return thread.Fault;
         }
 
         public void Dispose()
         {
-            if (Thread is not null && !UserThread.TryReap(Thread))
+            if (Process.State is UserProcessState.Created or UserProcessState.Running)
             {
-                return;
+                Process.TryExit(1);
             }
 
-            Assert.True(_space.Destroy(), "The scheduler must have restored the kernel root before reaping");
+            Assert.True(Process.WaitForExit(5000, out _), "The scheduler must restore the kernel root before reaping");
         }
     }
 }
