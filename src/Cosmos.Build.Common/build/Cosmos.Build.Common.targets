@@ -3,8 +3,8 @@
   <Import Project="Cosmos.Architecture.props"/>
 
   <PropertyGroup>
-    <CosmosOutputPath Condition="$(CosmosOutputPath) == ''">$([MSBuild]::NormalizePath('$(OutputPath)', 'cosmos'))</CosmosOutputPath>
-    <CosmosIntermediateOutputPath Condition="$(CosmosIntermediateOutputPath) == ''">$([MSBuild]::NormalizePath('$(IntermediateOutputPath)', 'cosmos'))</CosmosIntermediateOutputPath>
+    <CosmosOutputPath Condition="$(CosmosOutputPath) == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(OutputPath)', 'cosmos'))</CosmosOutputPath>
+    <CosmosIntermediateOutputPath Condition="$(CosmosIntermediateOutputPath) == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'cosmos'))</CosmosIntermediateOutputPath>
     <IsoRoot Condition="$(IsoRoot) == ''">$([MSBuild]::NormalizePath('$(CosmosIntermediateOutputPath)', 'iso_root'))</IsoRoot>
     <IsoOutput Condition="$(IsoOutput) == ''">$([MSBuild]::NormalizePath('$(CosmosOutputPath)', '$(AssemblyName).iso'))</IsoOutput>
     <!-- The folder whose tree goes to the ISO root, gen2's isoFiles/. -->
@@ -32,10 +32,10 @@
   <!-- Content-hash based linker caching: hash all .o/.obj + exports file -->
   <Target Name="CheckLinkCache" DependsOnTargets="$(LinkTargetDependsOn)">
     <PropertyGroup>
-      <ElfBinary>$([MSBuild]::NormalizePath('$(OutputPath)', '$(AssemblyName).elf'))</ElfBinary>
-      <AsmObjDir>$([MSBuild]::NormalizePath('$(IntermediateOutputPath)', 'cosmos', 'asm'))</AsmObjDir>
-      <CObjDir>$([MSBuild]::NormalizePath('$(IntermediateOutputPath)', 'cosmos', 'cobj'))</CObjDir>
-      <_LinkCacheFile>$([MSBuild]::NormalizePath('$(IntermediateOutputPath)', 'cosmos', '.link-hash'))</_LinkCacheFile>
+      <ElfBinary>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(OutputPath)', '$(AssemblyName).elf'))</ElfBinary>
+      <AsmObjDir>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'cosmos', 'asm'))</AsmObjDir>
+      <CObjDir>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'cosmos', 'cobj'))</CObjDir>
+      <_LinkCacheFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'cosmos', '.link-hash'))</_LinkCacheFile>
     </PropertyGroup>
 
     <ItemGroup>
@@ -81,8 +81,8 @@
       <FrameworkLinkerScript>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'Linker', 'linker.$(CosmosArch).ld'))</FrameworkLinkerScript>
       <FallbackLinkerScript>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'Linker', 'linker.ld'))</FallbackLinkerScript>
       <!-- User project linker script paths (for backward compatibility) -->
-      <UserLinkerScript>$([MSBuild]::NormalizePath('Linker', 'linker.$(CosmosArch).ld'))</UserLinkerScript>
-      <UserFallbackLinkerScript>$([MSBuild]::NormalizePath('Linker', 'linker.ld'))</UserFallbackLinkerScript>
+      <UserLinkerScript>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', 'Linker', 'linker.$(CosmosArch).ld'))</UserLinkerScript>
+      <UserFallbackLinkerScript>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', 'Linker', 'linker.ld'))</UserFallbackLinkerScript>
     </PropertyGroup>
 
     <ItemGroup>
@@ -127,7 +127,7 @@
   -->
   <Target Name="CollectCosmosIsoFiles">
     <PropertyGroup>
-      <_CosmosIsoFilesManifest>$([MSBuild]::NormalizePath('$(IntermediateOutputPath)', 'cosmos', 'iso-files.txt'))</_CosmosIsoFilesManifest>
+      <_CosmosIsoFilesManifest>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'cosmos', 'iso-files.txt'))</_CosmosIsoFilesManifest>
     </PropertyGroup>
 
     <ItemGroup>
@@ -158,7 +158,7 @@
   <!-- Content-hash based ISO caching: hash ELF + limine.conf + the shipped files and their manifest -->
   <Target Name="CheckIsoCache" DependsOnTargets="LinkTarget;CollectCosmosIsoFiles">
     <PropertyGroup>
-      <_IsoCacheFile>$([MSBuild]::NormalizePath('$(IntermediateOutputPath)', 'cosmos', '.iso-hash'))</_IsoCacheFile>
+      <_IsoCacheFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'cosmos', '.iso-hash'))</_IsoCacheFile>
       <_LimineConf>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', 'Bootloader', 'limine.conf'))</_LimineConf>
     </PropertyGroup>
 
@@ -270,7 +270,7 @@
     <!-- Recompute the ELF path: $(ElfBinary) is scoped to CheckLinkCache and
          not visible here when publish runs with a warm build. -->
     <PropertyGroup>
-      <_PublishElfBinary>$([MSBuild]::NormalizePath('$(OutputPath)', '$(AssemblyName).elf'))</_PublishElfBinary>
+      <_PublishElfBinary>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(OutputPath)', '$(AssemblyName).elf'))</_PublishElfBinary>
     </PropertyGroup>
 
     <!-- Copy the ISO and the ELF to the publish folder: the ELF carries the
