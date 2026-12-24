@@ -38,8 +38,8 @@ internal sealed class UserProcess
     internal UserProcessState State => _state;
     internal int? ExitStatus => _state == UserProcessState.Exited ? _exitStatus : null;
 
-    // Reserved for the syscall layer's per-process handles.
-    internal object? HandleTable { get; set; }
+    internal IDisposable? SyscallResources { get; set; }
+    internal UserProcess? NextCleanup;
 
     internal static UserProcess? Create()
     {
@@ -52,13 +52,13 @@ internal sealed class UserProcess
     /// The caller retains the reservation if startup fails.
     /// </summary>
     internal bool TryStartThread(VirtualAddress entry, VirtualAddress stackBase, VirtualAddress stackPointer,
-        [NotNullWhen(true)] out SchedulerThread? thread)
+        [NotNullWhen(true)] out SchedulerThread? thread, ulong argument = 0)
     {
         var started = new SchedulerThread();
         using var interrupts = InternalCpu.DisableInterruptsScope();
         thread = null;
         if (_state is UserProcessState.Exiting or UserProcessState.Exited ||
-            !UserThread.TryInitialize(started, this, entry, stackBase, stackPointer))
+            !UserThread.TryInitialize(started, this, entry, stackBase, stackPointer, argument))
         {
             return false;
         }
@@ -94,14 +94,30 @@ internal sealed class UserProcess
             return true;
         }
 
+        BeginExit(status);
+        return true;
+    }
+
+    internal void RequestExitFromSyscall(int status)
+    {
+        using var interrupts = InternalCpu.DisableInterruptsScope();
+        if (_state == UserProcessState.Running)
+        {
+            BeginExit(status);
+        }
+    }
+
+    private void BeginExit(int status)
+    {
         _exitStatus = status;
         _state = UserProcessState.Exiting;
-        while (_threads is { } thread)
+        SchedulerThread? thread = _threads;
+        while (thread is not null)
         {
+            SchedulerThread? next = thread.NextProcessThread;
             SchedulerManager.ExitThread(thread.CpuId, thread, status);
+            thread = next;
         }
-
-        return true;
     }
 
     /// <summary>Waits up to the given number of milliseconds for exit and resource reclamation.</summary>
@@ -156,13 +172,32 @@ internal sealed class UserProcess
                 return;
             }
 
+            if (SyscallResources is null)
+            {
+                PublishExit(_exitStatus);
+            }
+            else
+            {
+                UserProcessCleanup.Enqueue(this);
+            }
+        }
+    }
+
+    internal void DisposeResourcesAndPublishExit()
+    {
+        try
+        {
+            SyscallResources?.Dispose();
+        }
+        finally
+        {
+            SyscallResources = null;
             PublishExit(_exitStatus);
         }
     }
 
     private void PublishExit(int status)
     {
-        HandleTable = null;
         _exitStatus = status;
         _state = UserProcessState.Exited;
     }

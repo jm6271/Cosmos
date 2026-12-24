@@ -85,6 +85,9 @@ public sealed unsafe class SchedulerThread : SchedulerExtensible
     internal int? ExitStatus;
     internal UserFault Fault;
     internal UserAccessFixup AccessFixup;
+    internal bool InSyscall;
+    internal bool InSyscallSleep;
+    internal int? PendingUserExit;
 
     /// <summary>
     /// Lowest address of the thread's stack allocation.

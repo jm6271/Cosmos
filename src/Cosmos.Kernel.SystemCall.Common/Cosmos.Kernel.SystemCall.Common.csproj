@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Opt-in common user-mode syscall handlers for Cosmos kernels.</Description>
+    <PackageLicenseExpression>BSD-3-Clause</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Cosmos.Kernel.SystemCall/Cosmos.Kernel.SystemCall.csproj" />
+    <ProjectReference Include="../Cosmos.Kernel.System/Cosmos.Kernel.System.csproj" PrivateAssets="none" />
+  </ItemGroup>
+</Project>

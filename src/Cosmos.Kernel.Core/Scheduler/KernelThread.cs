@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Cosmos.Kernel.Core.Bridge;
 using Cosmos.Kernel.Core.CPU;
+using Cosmos.Kernel.Core.Memory;
 
 namespace Cosmos.Kernel.Core.Scheduler;
 
@@ -112,6 +113,13 @@ internal static unsafe partial class KernelThread
         uint readiedAtSwitch;
         using (InternalCpu.DisableInterruptsScope())
         {
+            if (!SchedulerManager.HasThreadSlot)
+            {
+                handle.Dispose();
+                MemoryOp.Free((void*)started.StackBase);
+                return false;
+            }
+
             SchedulerManager.CreateThread(started.CpuId, started);
             SchedulerManager.ReadyThread(started.CpuId, started);
             readiedAtTick = SchedulerManager.TickCount;

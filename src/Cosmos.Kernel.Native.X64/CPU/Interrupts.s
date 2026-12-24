@@ -316,8 +316,8 @@ _native_x64_init_interrupt_tables:
     ltr ax
     lidt [rdi]
 
-    // Neither the runtime nor this entry path uses FS/GS for CPU-local data.
-    // Keep the bases neutral and reserve them for the future per-CPU ABI.
+    // Keep FS and the active GS base neutral. SYSCALL swaps in this CPU's
+    // entry data briefly, before reaching any interruptible code.
     mov rax, cr4
     and rax, ~((1 << 16) | (1 << 18)) // FSGSBASE and OSXSAVE (FXSAVE-only contexts)
     mov cr4, rax
@@ -328,13 +328,51 @@ _native_x64_init_interrupt_tables:
     inc ecx            // IA32_GS_BASE
     wrmsr
     inc ecx            // IA32_KERNEL_GS_BASE
+    lea rax, [rsi + 176] // kernel RSP and user RSP scratch, after the TSS
+    mov rdx, rax
+    shr rdx, 32
     wrmsr
 
-    // Phase 2 exposes no fast system-call entry points.
+    mov ecx, 0xc0000081 // IA32_STAR: kernel CS = 0x08, SS = 0x10
+    xor eax, eax
+    mov edx, 0x00000008
+    wrmsr
+    inc ecx             // IA32_LSTAR
+    lea rax, [rip + .Lsyscall_entry]
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
+    mov ecx, 0xc0000084 // IA32_FMASK
+    mov eax, 0x00077700 // TF, IF, DF, IOPL, NT, RF, VM, AC
+    xor edx, edx
+    wrmsr
     mov ecx, 0xc0000080 // IA32_EFER
     rdmsr
-    and eax, ~((1 << 0) | (1 << 14)) // SCE and FFXSR
+    and eax, ~(1 << 14) // FFXSR
+    or eax, 1          // SCE
     wrmsr
+
+    push rbx
+    xor eax, eax
+    cpuid
+    cmp eax, 7
+    jb .Luser_cpu_features_ready
+    mov eax, 7
+    xor ecx, ecx
+    cpuid
+    mov rax, cr4
+    bt ebx, 7          // SMEP
+    jnc 1f
+    or rax, (1 << 20)
+1:
+    bt ebx, 20         // SMAP
+    jnc 2f
+    or rax, (1 << 21)
+2:
+    mov cr4, rax
+.Luser_cpu_features_ready:
+    pop rbx
+
     push rbx
     mov eax, 1
     cpuid
@@ -357,6 +395,58 @@ _native_x64_set_kernel_entry_stack:
     mov rax, [rsp + 2]
     add rsp, 16
     mov [rax + 64 + 4], rdi // TSS.RSP0
+    mov [rax + 176], rdi    // SYSCALL kernel stack top
+    ret
+
+.Lsyscall_entry:
+    // SYSCALL only saves RIP in RCX and RFLAGS in R11. In particular RSP
+    // still names user memory. Construct the interrupt frame without using it.
+    swapgs
+    mov gs:[8], rsp
+    mov rsp, gs:[0]
+    push 0x1b
+    push qword ptr gs:[8]
+    swapgs
+    push r11
+    push 0x23
+    push rcx
+    jmp irq256_stub
+
+// Same signature for both directions: user address, kernel buffer, length.
+// The label query publishes the only instruction and recovery PC allowed by
+// the current thread's fault fixup.
+.global _native_user_copy_labels
+_native_user_copy_labels:
+    lea rax, [rip + .Lcopy_user_bytes]
+    mov [rdi], rax
+    mov [rsi], rax
+    lea rax, [rip + .Lcopy_user_fault]
+    mov [rdx], rax
+    ret
+
+.global _native_copy_user
+_native_copy_user:
+    // ECX is nonzero for a write to user memory.
+    test ecx, ecx
+    jnz 1f
+    xchg rdi, rsi
+1:
+    mov rcx, rdx
+    mov rdx, cr4
+    bt rdx, 21
+    jnc .Lcopy_user_bytes
+    stac
+.Lcopy_user_bytes:
+    rep movsb
+    xor eax, eax
+    jmp .Lcopy_user_done
+.Lcopy_user_fault:
+    mov eax, 1
+.Lcopy_user_done:
+    bt rdx, 21
+    jnc 2f
+    clac
+2:
     ret
 
 .balign 4
@@ -821,6 +911,11 @@ irq\n\()_stub:
     fninit
     ldmxcsr [rip + .Lkernel_mxcsr]
     cld                         // User RFLAGS may have DF set.
+    mov rax, cr4
+    bt rax, 21                  // Clear SMAP override while handling a fault/IRQ.
+    jnc 1f
+    clac
+1:
 
     lea rdi, [rsp + 512]
     call __managed__irq
@@ -1150,3 +1245,5 @@ IRQ_STUB 252
 IRQ_STUB 253
 IRQ_STUB 254
 IRQ_STUB 255
+// Synthetic vector, unreachable through the IDT.
+IRQ_STUB 256

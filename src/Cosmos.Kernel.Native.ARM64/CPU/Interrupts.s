@@ -397,7 +397,53 @@ _native_arm64_init_exception_vectors:
     add     x0, x0, :lo12:_native_arm64_exception_vectors
     msr     vbar_el1, x0
     msr     tpidrro_el0, xzr
+    // Implementations with PAN automatically protect EL0 mappings on
+    // exception entry. The checked copies below use unprivileged accesses.
+    mrs     x0, id_aa64mmfr1_el1
+    ubfx    x0, x0, #20, #4
+    cbz     x0, 2f
+    mrs     x0, sctlr_el1
+    bic     x0, x0, #(1 << 23) // SPAN
+    msr     sctlr_el1, x0
+    .arch_extension pan
+    msr     pan, #1
+2:
     isb
+    ret
+
+.global _native_user_copy_labels
+_native_user_copy_labels:
+    adr     x3, .Lread_user_byte
+    str     x3, [x0]
+    adr     x3, .Lwrite_user_byte
+    str     x3, [x1]
+    adr     x3, .Lcopy_user_fault
+    str     x3, [x2]
+    ret
+
+// x0 = user address, x1 = kernel buffer, x2 = length, w3 = write to user
+.global _native_copy_user
+_native_copy_user:
+    cbnz    w3, .Lcopy_to_user
+.Lread_user_byte:
+    ldtrb   w4, [x0]
+    strb    w4, [x1], #1
+    add     x0, x0, #1
+    subs    x2, x2, #1
+    b.ne    .Lread_user_byte
+    mov     w0, #0
+    ret
+.Lcopy_to_user:
+    ldrb    w4, [x1], #1
+.Lwrite_user_byte:
+    sttrb   w4, [x0]
+    add     x0, x0, #1
+    subs    x2, x2, #1
+    b.ne    .Lcopy_to_user
+    mov     w0, #0
+    ret
+.Lcopy_user_fault:
+    mov     w0, #1
     ret
 
 // ============================================================================

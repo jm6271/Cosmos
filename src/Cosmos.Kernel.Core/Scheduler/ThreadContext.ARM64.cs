@@ -93,9 +93,9 @@ internal unsafe struct ThreadContext
         TpidrEl0 = Fpcr = Fpsr = 0;
     }
 
-    internal void InitializeUser(nuint entryPoint, nuint stackTop)
+    internal void InitializeUser(nuint entryPoint, nuint stackTop, nuint argument)
     {
-        Initialize(entryPoint, 0, stackTop: stackTop);
+        Initialize(entryPoint, 0, arg: argument, stackTop: stackTop);
         Spsr = 0x340; // EL0t, with IRQ enabled.
     }
 }

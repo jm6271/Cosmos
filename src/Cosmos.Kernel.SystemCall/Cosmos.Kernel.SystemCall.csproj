@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Cosmos user-mode syscall registration, checked user memory, and process services.</Description>
+    <PackageLicenseExpression>BSD-3-Clause</PackageLicenseExpression>
+    <NoWarn>$(NoWarn);COSMOS0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Cosmos.Kernel.Core/Cosmos.Kernel.Core.csproj" PrivateAssets="none" />
+    <InternalsVisibleTo Include="Cosmos.Kernel.SystemCall.Common" />
+  </ItemGroup>
+</Project>

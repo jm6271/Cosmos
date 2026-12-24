@@ -1,5 +1,7 @@
 // This code is licensed under the BSD 3-Clause license (see LICENSE for details)
 
+using SchedSpinLock = Cosmos.Kernel.Core.Scheduler.SpinLock;
+
 namespace Cosmos.Kernel.System.FileSystem;
 
 // TODO: a RAM filesystem for /tmp, and the /dev/null and /dev/full devices. Path.GetTempPath names
@@ -24,6 +26,7 @@ public static partial class VfsManager
     /// <summary>Handles produced by <see cref="TryOpenFile"/>; consulted so unlinking
     /// an open file can defer to the last close.</summary>
     private static readonly List<VfsFileHandle> s_openFileHandles = [];
+    private static SchedSpinLock s_openFileLock;
 
     /// <summary>Kernel-wide current directory; always a normalized absolute path.</summary>
     /// <remarks>
@@ -357,6 +360,7 @@ public static partial class VfsManager
 
     internal static void RegisterOpenFile(VfsFileHandle handle)
     {
+        using var guard = s_openFileLock.AcquireIrqSafe();
         s_openFileHandles.Add(handle);
     }
 
@@ -364,13 +368,18 @@ public static partial class VfsManager
     /// executes a deferred unlink once the last handle on the node closes.</summary>
     internal static void OnOpenFileClosed(VfsFileHandle handle)
     {
-        s_openFileHandles.Remove(handle);
-
-        string? pending = handle.PendingUnlinkPath;
-        if (pending is not null && !AnyOpenHandlePendingOn(pending))
+        string? pending;
+        using (s_openFileLock.AcquireIrqSafe())
         {
-            RemoveEntryDirect(pending);
+            s_openFileHandles.Remove(handle);
+            pending = handle.PendingUnlinkPath;
+            if (pending is null || AnyOpenHandlePendingOn(pending))
+            {
+                return;
+            }
         }
+
+        RemoveEntryDirect(pending);
     }
 
     /// <summary>When any open handle references the node at <paramref name="fullPath"/>,
@@ -384,6 +393,12 @@ public static partial class VfsManager
             inode = resolved;
         }
 
+        return MarkOpenHandlesPending(fullPath, inode, fullPath);
+    }
+
+    private static bool MarkOpenHandlesPending(string fullPath, IVfsInode? inode, string pendingPath)
+    {
+        using var guard = s_openFileLock.AcquireIrqSafe();
         bool any = false;
         for (int i = 0; i < s_openFileHandles.Count; i++)
         {
@@ -396,7 +411,7 @@ public static partial class VfsManager
             if (string.Equals(handle.OpenedPath, fullPath, StringComparison.OrdinalIgnoreCase)
                 || (inode is not null && ReferenceEquals(handle.Inode, inode)))
             {
-                handle.PendingUnlinkPath = fullPath;
+                handle.PendingUnlinkPath = pendingPath;
                 any = true;
             }
         }
@@ -454,19 +469,7 @@ public static partial class VfsManager
             }
         }
 
-        bool pending = false;
-        for (int i = 0; i < s_openFileHandles.Count; i++)
-        {
-            VfsFileHandle handle = s_openFileHandles[i];
-            if (string.Equals(handle.OpenedPath, originalFullPath, StringComparison.OrdinalIgnoreCase)
-                || (backupInode is not null && ReferenceEquals(handle.Inode, backupInode)))
-            {
-                handle.PendingUnlinkPath = backupPath;
-                pending = true;
-            }
-        }
-
-        if (!pending)
+        if (!MarkOpenHandlesPending(originalFullPath, backupInode, backupPath))
         {
             parent.TryUnlink(backupLeaf);
         }

@@ -66,6 +66,8 @@
   <Import Project="../Directory.MultiArch.targets" />
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Cosmos.Kernel.SystemCall.Common" />
+    <InternalsVisibleTo Include="Cosmos.Kernel.Tests.Userland" />
     <!-- makes internal members visible to target project - unit tests -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>Cosmos.Kernel.Tests.System</_Parameter1>

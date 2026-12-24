@@ -24,6 +24,8 @@
       Cosmos.Kernel.HAL.X64;
       Cosmos.Kernel.Plugs;
       Cosmos.Kernel.System;
+      Cosmos.Kernel.SystemCall;
+      Cosmos.Kernel.SystemCall.Common;
       Cosmos.Kernel.Tests.Drivers.Library;
       Cosmos.TestRunner.Framework
     </CosmosKernelLibraryNames>

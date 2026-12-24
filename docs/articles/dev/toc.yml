@@ -24,6 +24,8 @@
   href: scheduler.md
 - name: Scheduler - Glossary
   href: scheduler-glossary.md
+- name: User-mode syscalls
+  href: syscalls.md
 - name: Kernel Compilation Steps
   href: build/kernel-compilation-steps.md
 - name: Cosmos.Build.Asm

@@ -1,5 +1,6 @@
 // This code is licensed under the BSD 3-Clause license (see LICENSE for details)
 
+using Cosmos.Kernel.Core.Bridge;
 using Cosmos.Kernel.Core.Scheduler;
 
 namespace Cosmos.Kernel.Core.Memory;
@@ -23,6 +24,7 @@ internal sealed unsafe class UserAddressSpace
         public ulong End;
         public ulong MappedPages;
         public bool IsThreadStack;
+        public bool IsSyscallMapping;
         public Reservation? Next;
     }
 
@@ -34,6 +36,8 @@ internal sealed unsafe class UserAddressSpace
     private ulong _root;
     private Reservation? _reservations;
     private int _threadCount;
+
+    internal ulong UserLimit => _backend.UserLimit;
 
     private UserAddressSpace(IPagerBackend backend) => _backend = backend;
 
@@ -67,7 +71,8 @@ internal sealed unsafe class UserAddressSpace
     /// Reserves an unmapped range. A zero requested address selects the first free
     /// range. Page zero and at least one page between reservations stay unmapped.
     /// </summary>
-    public bool Reserve(ulong pageCount, out VirtualAddress address, VirtualAddress requested = default)
+    public bool Reserve(ulong pageCount, out VirtualAddress address, VirtualAddress requested = default,
+        bool syscallMapping = false)
     {
         address = default;
         var reservation = new Reservation();
@@ -106,6 +111,7 @@ internal sealed unsafe class UserAddressSpace
 
         reservation.Start = start;
         reservation.End = start + length;
+        reservation.IsSyscallMapping = syscallMapping;
         reservation.Next = link;
         link = reservation;
         address = VirtualAddress.From(start);
@@ -195,6 +201,139 @@ internal sealed unsafe class UserAddressSpace
         return true;
     }
 
+    internal bool UnmapSyscallMemory(VirtualAddress address, ulong pageCount)
+    {
+        // Allocate any split descriptor before taking the page-table lock.
+        var right = new Reservation();
+        using var pageTables = PageTableLock.Acquire();
+        ref Reservation? link = ref _reservations;
+        while (link is { } next && next.End <= address.Value)
+        {
+            link = ref next.Next;
+        }
+
+        if (link is not { IsSyscallMapping: true, IsThreadStack: false } region ||
+            FindReservation(address, pageCount, out ulong end) != region ||
+            !HasMappingState(address.Value, end, mapped: true))
+        {
+            return false;
+        }
+
+        UnmapPages(address.Value, end);
+        if (address.Value == region.Start)
+        {
+            region.Start = end;
+            region.MappedPages -= pageCount;
+            if (region.Start == region.End)
+            {
+                link = region.Next;
+            }
+        }
+        else
+        {
+            if (end != region.End)
+            {
+                right.Start = end;
+                right.End = region.End;
+                right.MappedPages = (right.End - right.Start) / PageSize;
+                right.IsSyscallMapping = true;
+                right.Next = region.Next;
+                region.Next = right;
+            }
+
+            region.End = address.Value;
+            region.MappedPages = (region.End - region.Start) / PageSize;
+        }
+
+        return true;
+    }
+
+    internal bool ValidateUserRange(ulong address, ulong length, bool write)
+    {
+        using var pageTables = PageTableLock.Acquire();
+        return ValidateUserRangeLocked(address, length, write);
+    }
+
+    private bool ValidateUserRangeLocked(ulong address, ulong length, bool write)
+    {
+        if (_root == 0 || s_active != this)
+        {
+            return false;
+        }
+
+        if (length == 0)
+        {
+            return true;
+        }
+
+        if (address < PageSize || address >= UserLimit || length > UserLimit - address)
+        {
+            return false;
+        }
+
+        PageFlags required = PageFlags.User | (write ? PageFlags.Writable : PageFlags.None);
+        ulong end = address + length;
+        for (ulong page = address & ~(PageSize - 1); page < end; page += PageSize)
+        {
+            if (!_backend.QueryUserPage(_root, page, out UserPageMapping mapping) ||
+                (mapping.Flags & (required | PageFlags.Device)) != required)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal bool ReadUser(ulong address, Span<byte> destination)
+    {
+        fixed (byte* buffer = destination)
+        {
+            return CopyUser(address, buffer, destination.Length, write: false);
+        }
+    }
+
+    internal bool WriteUser(ulong address, ReadOnlySpan<byte> source)
+    {
+        fixed (byte* buffer = source)
+        {
+            return CopyUser(address, buffer, source.Length, write: true);
+        }
+    }
+
+    private bool CopyUser(ulong address, byte* buffer, int length, bool write)
+    {
+        // Keep translations stable from the full permission check to the
+        // last byte. A fixup still covers hardware faults in the access itself.
+        using var pageTables = PageTableLock.Acquire();
+        if (!ValidateUserRangeLocked(address, (ulong)length, write))
+        {
+            return false;
+        }
+
+        if (length == 0)
+        {
+            return true;
+        }
+
+        if (SchedulerManager.CurrentCpuState?.CurrentThread is not { } thread || thread.AccessFixup.Resume != 0)
+        {
+            return false;
+        }
+
+        ulong read, store, resume;
+        UserCopyNative.GetLabels(&read, &store, &resume);
+        thread.AccessFixup = new(write ? store : read, address, (ulong)length, resume);
+        try
+        {
+            return UserCopyNative.Copy(address, buffer, (nuint)length, write ? 1 : 0) == 0;
+        }
+        finally
+        {
+            thread.AccessFixup = default;
+        }
+    }
+
     public bool Protect(VirtualAddress address, ulong pageCount, PageFlags permissions)
     {
         using var pageTables = PageTableLock.Acquire();
@@ -268,7 +407,7 @@ internal sealed unsafe class UserAddressSpace
         stackEnd = default;
         Reservation? stack = FindReservation(stackBase, 1, out _);
         if (_root == 0 || entry.Value >= _backend.UserLimit ||
-            stack is null || stack.Start != stackBase.Value || stack.IsThreadStack ||
+            stack is null || stack.Start != stackBase.Value || stack.IsThreadStack || stack.IsSyscallMapping ||
             stackPointer.Value <= stack.Start || stackPointer.Value > stack.End ||
             !_backend.QueryUserPage(_root, entry.Value, out UserPageMapping code) ||
             (code.Flags & PageFlags.Executable) == 0)

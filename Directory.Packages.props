@@ -14,6 +14,8 @@
     <PackageVersion Include="Cosmos.Kernel" Version="$(VersionPrefix)" />
     <PackageVersion Include="Cosmos.Kernel.SourceGenerators" Version="$(VersionPrefix)" />
     <PackageVersion Include="Cosmos.Kernel.System" Version="$(VersionPrefix)" />
+    <PackageVersion Include="Cosmos.Kernel.SystemCall" Version="$(VersionPrefix)" />
+    <PackageVersion Include="Cosmos.Kernel.SystemCall.Common" Version="$(VersionPrefix)" />
     <PackageVersion Include="Cosmos.Kernel.Native.x64" Version="$(VersionPrefix)" />
     <PackageVersion Include="Cosmos.Kernel.Native.ARM64" Version="$(VersionPrefix)" />
     <PackageVersion Include="Cosmos.Kernel.Native.MultiArch" Version="$(VersionPrefix)" />

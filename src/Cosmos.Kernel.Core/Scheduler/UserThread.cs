@@ -19,20 +19,13 @@ internal static unsafe class UserThread
 
     // The caller masks interrupts from validation through registration.
     internal static bool TryInitialize(SchedulerThread thread, UserProcess process,
-        VirtualAddress entry, VirtualAddress userStackBase, VirtualAddress userStackPointer)
+        VirtualAddress entry, VirtualAddress userStackBase, VirtualAddress userStackPointer, ulong argument)
     {
         if (!SchedulerManager.IsRunning || SchedulerManager.CpuCount != 1 ||
-            !SchedulerManager.HasThreadSlot || (userStackPointer.Value & 15) != 0)
+            !SchedulerManager.HasThreadSlot || (userStackPointer.Value & 15) != 0 || !IsEntryAligned(entry.Value))
         {
             return false;
         }
-
-#if ARCH_ARM64
-        if ((entry.Value & 3) != 0)
-        {
-            return false;
-        }
-#endif
 
         uint size = (uint)SchedulerThread.DefaultStackSize;
         void* stack = PageAllocator.AllocPages(PageType.Unmanaged, size / PageAllocator.PageSize, zero: false);
@@ -59,8 +52,17 @@ internal static unsafe class UserThread
         // ARM64 eret unwinds the saved frame to the top of SP_EL1. x64
         // iretq loads the user RSP and the TSS keeps the kernel stack top.
         thread.StackPointer = thread.StackBase + size - ThreadContext.Size;
-        thread.GetContext()->InitializeUser((nuint)entry.Value, (nuint)userStackPointer.Value);
+        thread.GetContext()->InitializeUser((nuint)entry.Value, (nuint)userStackPointer.Value, (nuint)argument);
         return true;
+    }
+
+    internal static bool IsEntryAligned(ulong entry)
+    {
+#if ARCH_ARM64
+        return (entry & 3) == 0;
+#else
+        return true;
+#endif
     }
 
     internal static void EnqueueForReaping(SchedulerThread thread)
@@ -111,7 +113,7 @@ internal static unsafe class UserThread
         PerCpuState? cpu = SchedulerManager.CurrentCpuState;
         if (cpu?.CurrentThread is not { Process: not null } thread)
         {
-            Panic.Halt("User exception without a scheduled user thread");
+            Panic.Halt("User exit without a scheduled user thread");
             return;
         }
 
@@ -120,7 +122,7 @@ internal static unsafe class UserThread
         SchedulerManager.ScheduleFromInterrupt(cpu.CpuId, savedContext);
         if (ContextSwitchNative.GetContextSwitchSp() == 0)
         {
-            Panic.Halt("Could not switch away from the faulting user thread");
+            Panic.Halt("Could not switch away from the exiting user thread");
         }
     }
 }

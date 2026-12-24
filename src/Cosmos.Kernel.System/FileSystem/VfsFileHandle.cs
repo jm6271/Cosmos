@@ -95,13 +95,18 @@ internal sealed class VfsFileHandle : IVfsFileHandle
             return;
         }
 
-        _openFile.Operations.Release(_openFile);
         _disposed = true;
-
-        if (Tracked)
+        try
         {
-            Tracked = false;
-            VfsManager.OnOpenFileClosed(this);
+            _openFile.Operations.Release(_openFile);
+        }
+        finally
+        {
+            if (Tracked)
+            {
+                Tracked = false;
+                VfsManager.OnOpenFileClosed(this);
+            }
         }
     }
 

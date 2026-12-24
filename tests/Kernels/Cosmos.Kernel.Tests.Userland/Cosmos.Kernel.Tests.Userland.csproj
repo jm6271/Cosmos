@@ -11,7 +11,9 @@
     <AsmSearchPath Include="$(MSBuildProjectDirectory)/Asm/" />
     <ProjectReference Include="../../../src/Cosmos.Kernel/Cosmos.Kernel.csproj" />
     <ProjectReference Include="../../../src/Cosmos.Kernel.System/Cosmos.Kernel.System.csproj" />
+    <ProjectReference Include="../../../src/Cosmos.Kernel.SystemCall.Common/Cosmos.Kernel.SystemCall.Common.csproj" />
     <ProjectReference Include="../../Cosmos.TestRunner.Framework/Cosmos.TestRunner.Framework.csproj" />
+    <Compile Include="../Cosmos.Kernel.Tests.Fat/MemoryBlockDevice.cs" Link="MemoryBlockDevice.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(DefineConstants)' != '' AND $(DefineConstants.Contains('ARCH_X64'))">

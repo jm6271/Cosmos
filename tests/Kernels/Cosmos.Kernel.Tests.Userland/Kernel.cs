@@ -8,6 +8,7 @@ using Cosmos.Kernel.Core.CPU;
 using Cosmos.Kernel.Core.Memory;
 using Cosmos.Kernel.Core.Memory.GarbageCollector;
 using Cosmos.Kernel.Core.Scheduler;
+using Cosmos.Kernel.SystemCall.Common;
 using Cosmos.TestRunner.Framework;
 using TR = Cosmos.TestRunner.Framework.TestRunner;
 
@@ -84,7 +85,7 @@ public sealed unsafe partial class Kernel : System.Kernel
 
     protected override void BeforeRun()
     {
-        TR.Start("User-mode threads and processes", expectedTests: 8);
+        TR.Start("User-mode threads, processes and syscalls", expectedTests: 14);
         TR.Run("UserThread_TimerPreemptsAndResumes", TestPreemption);
         TR.Run("UserThread_InvalidInstructionTerminates", () => CheckFault(InvalidInstruction, InvalidOpcode));
         TR.Run("UserThread_PrivilegedInstructionTerminates", TestPrivilegedInstruction);
@@ -93,6 +94,13 @@ public sealed unsafe partial class Kernel : System.Kernel
         TR.Run("UserProcess_ThreadsShareSpaceAndReapIndividually", TestSharedProcess);
         TR.Run("UserProcess_IsolationSurvivesCollection", TestIsolationAndCollection);
         TR.Run("UserProcess_KillsThreadsAndReclaimsSpace", TestProcessExit);
+        TR.Run("Syscalls_CustomKernelAndRegisterPreservation", TestCustomSyscalls);
+        TR.Run("Syscalls_MappingChangeDuringPreemptibleCopy", TestSyscallMappingChange);
+        CommonSyscalls.Register();
+        TR.Run("Syscalls_ConsoleAndDescriptorErrors", TestConsoleSyscalls);
+        TR.Run("Syscalls_AnonymousMappings", TestMappingSyscalls);
+        TR.Run("Syscalls_ThreadCreationAndExit", TestThreadSyscalls);
+        TR.Run("Syscalls_VfsIoAndExitCleanup", TestVfsSyscalls);
         TR.Finish();
     }
 
@@ -342,9 +350,9 @@ public sealed unsafe partial class Kernel : System.Kernel
             }
         }
 
-        internal void Start()
+        internal void Start(ulong argument = 0)
         {
-            Assert.True(Process.TryStartThread(Entry, StackBase, StackTop, out Thread));
+            Assert.True(Process.TryStartThread(Entry, StackBase, StackTop, out Thread, argument));
         }
 
         internal UserFault WaitForFault()

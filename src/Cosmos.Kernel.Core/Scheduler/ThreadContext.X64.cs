@@ -11,6 +11,7 @@ namespace Cosmos.Kernel.Core.Scheduler;
 internal unsafe struct ThreadContext
 {
     public const int FloatingPointSize = 512;
+    public const int IrqContextOffset = FloatingPointSize;
     private fixed byte FloatingPoint[FloatingPointSize]; // FXSAVE64 image
 
     // General purpose registers (pushed in reverse order)
@@ -93,10 +94,10 @@ internal unsafe struct ThreadContext
         }
     }
 
-    internal void InitializeUser(nuint entryPoint, nuint stackTop)
+    internal void InitializeUser(nuint entryPoint, nuint stackTop, nuint argument)
     {
         // Selectors match the kernel-owned GDT in Interrupts.s.
-        Initialize(entryPoint, codeSegment: 0x23, stackTop: stackTop);
+        Initialize(entryPoint, codeSegment: 0x23, arg: argument, stackTop: stackTop);
         Ss = 0x1B;
         Rsp = stackTop;
     }

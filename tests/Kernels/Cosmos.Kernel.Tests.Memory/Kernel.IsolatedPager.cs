@@ -76,11 +76,11 @@ public unsafe partial class Kernel
                 return;
             }
 
-            byte* alias = (byte*)address.Value;
+            Span<byte> value = stackalloc byte[1];
             if (Pager.Activate(first))
             {
                 Assert.True(!first.Destroy(), "the active space cannot be destroyed");
-                Volatile.Write(ref *alias, (byte)0xA5);
+                Assert.True(first.WriteUser(address.Value, [0xA5]));
             }
             else
             {
@@ -90,8 +90,9 @@ public unsafe partial class Kernel
 
             if (Pager.Activate(second))
             {
-                Assert.Equal((byte)0, Volatile.Read(ref *alias), "the second frame must be zeroed and private");
-                Volatile.Write(ref *alias, (byte)0x5A);
+                Assert.True(second.ReadUser(address.Value, value));
+                Assert.Equal((byte)0, value[0], "the second frame must be zeroed and private");
+                Assert.True(second.WriteUser(address.Value, [0x5A]));
             }
             else
             {
@@ -101,14 +102,16 @@ public unsafe partial class Kernel
 
             if (Pager.Activate(first))
             {
-                Assert.Equal((byte)0xA5, Volatile.Read(ref *alias), "switching back must restore the first frame");
+                Assert.True(first.ReadUser(address.Value, value));
+                Assert.Equal((byte)0xA5, value[0], "switching back must restore the first frame");
                 bool replaced = second.Translate(address, out PhysicalAddress replacement) &&
                     first.Unmap(address, 1) &&
                     first.MapBorrowed(address, 1, replacement, PageFlags.None);
                 Assert.True(replaced, "replace the active mapping with a borrowed frame");
                 if (replaced)
                 {
-                    Assert.Equal((byte)0x5A, Volatile.Read(ref *alias), "the active root must discard the stale translation");
+                    Assert.True(first.ReadUser(address.Value, value));
+                    Assert.Equal((byte)0x5A, value[0], "the active root must discard the stale translation");
                 }
             }
             else

@@ -676,6 +676,22 @@ public static class SchedulerManager
         ThrowIfCpuStateNotInitialized();
         ThrowIfSchedulerNotSet();
 
+        using (InternalCpu.DisableInterruptsScope())
+        {
+            if (thread.InSyscall)
+            {
+                // A handler may own a mutex or have outstanding I/O.
+                // Let it unwind before removing it from scheduler membership.
+                thread.PendingUserExit ??= status;
+                if (thread.InSyscallSleep && thread.State == SchedulerThreadState.Sleeping)
+                {
+                    ReadyThread(cpuId, thread);
+                }
+
+                return;
+            }
+        }
+
         // The managed side of the thread has to be stopped too: its Stopped
         // state, its joiners' event, and any mutex it held. CoreLib's exit
         // callback does all three, but it takes no argument and reads

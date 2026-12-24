@@ -113,6 +113,8 @@
     <!-- System's supported ring fronts Core internals (Serial log, memory
          stats, thread kill) so kernels never reference Core directly. -->
     <InternalsVisibleTo Include="Cosmos.Kernel.System" />
+    <InternalsVisibleTo Include="Cosmos.Kernel.SystemCall" />
+    <InternalsVisibleTo Include="Cosmos.Kernel.SystemCall.Common" />
     <!-- Arch HALs feed timer ticks and IRQ plumbing into Core, read what the
          firmware handed over (BootFirmware, the device tree, AcpiMcfg,
          EfiRtc) and the HHDM offset from it, and mark their EagerCtor with
