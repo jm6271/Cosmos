@@ -26,6 +26,8 @@
   href: visual-basic.md
 - name: File System
   href: filesystem.md
+- name: Native user programs
+  href: userland.md
 - name: User-mode system calls
   href: syscalls.md
 - name: Network

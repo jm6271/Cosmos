@@ -86,7 +86,7 @@ public sealed unsafe partial class Kernel : Cosmos.Kernel.System.Kernel
 
     protected override void BeforeRun()
     {
-        TR.Start("User-mode threads, processes, syscalls and ELF loading", expectedTests: 18);
+        TR.Start("User-mode threads, processes, syscalls and ELF loading", expectedTests: 19);
         TR.Run("UserThread_TimerPreemptsAndResumes", TestPreemption);
         TR.Run("UserThread_InvalidInstructionTerminates", () => CheckFault(InvalidInstruction, InvalidOpcode));
         TR.Run("UserThread_PrivilegedInstructionTerminates", TestPrivilegedInstruction);
@@ -107,6 +107,7 @@ public sealed unsafe partial class Kernel : Cosmos.Kernel.System.Kernel
         TR.Run("Elf_LoadsAndStarts", TestElfLoad);
         TR.Run("Elf_WrongMachineAndUnknownMagic_Rejected", TestElfRejection);
         TR.Run("Elf_FailedLaunchReclaimsPages", TestElfRollback);
+        TR.Run("Userland_RunsProgramsFromFatDiskAndReapsThem", TestFileBackedPrograms);
         TR.Finish();
     }
 
