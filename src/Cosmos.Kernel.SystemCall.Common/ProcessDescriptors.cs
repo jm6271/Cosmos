@@ -296,6 +296,7 @@ internal sealed class ProcessDescriptors : IDisposable
 
         private readonly ConsoleSession? _console;
         private readonly Decoder? _decoder;
+        private readonly AnsiColorOutput? _ansiOutput;
         private readonly Encoder? _encoder;
         private readonly byte[]? _pendingInput;
         private int _inputStart;
@@ -316,6 +317,7 @@ internal sealed class ProcessDescriptors : IDisposable
             _pendingInput = readable ? new byte[Encoding.UTF8.GetMaxByteCount(1)] : null;
             _encoder = readable ? Encoding.UTF8.GetEncoder() : null;
             _decoder = readable ? null : Encoding.UTF8.GetDecoder();
+            _ansiOutput = readable ? null : new AnsiColorOutput();
         }
 
         internal long ReadConsole(UserMemory<byte> target, int length)
@@ -369,7 +371,7 @@ internal sealed class ProcessDescriptors : IDisposable
             // state on this descriptor for the next write.
             char[] text = new char[buffer.Length + 2];
             int chars = _decoder!.GetChars(buffer, text, flush: false);
-            _console.Write(text.AsSpan(0, chars));
+            _ansiOutput!.Write(_console, text.AsSpan(0, chars));
             _console.Flush();
             return buffer.Length;
         }

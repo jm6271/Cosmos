@@ -998,9 +998,16 @@ public class KernelConsole
     /// <summary>
     /// Resets colors to default (white on black).
     /// </summary>
-    internal void ResetColors()
+    internal void ResetColors(bool foreground, bool background)
     {
-        _foregroundColor = (uint)Color.White.ToArgb();
-        _backgroundColor = (uint)Color.Black.ToArgb();
+        if (foreground)
+        {
+            _foregroundColor = (uint)Color.White.ToArgb();
+        }
+
+        if (background)
+        {
+            _backgroundColor = (uint)Color.Black.ToArgb();
+        }
     }
 }

@@ -298,15 +298,25 @@ public abstract class ConsoleSession
     }
 
     /// <summary>Puts back the default colours.</summary>
-    internal void ResetColors()
+    internal void ResetColors() => ResetColors(foreground: true, background: true);
+
+    internal void ResetColors(bool foreground, bool background)
     {
         using (InternalCpu.DisableInterruptsScope())
         {
-            Screen.ResetColors();
-            ExplicitForeground = null;
-            ExplicitBackground = null;
-            ExplicitForegroundColor = null;
-            ExplicitBackgroundColor = null;
+            Screen.ResetColors(foreground, background);
+            if (foreground)
+            {
+                ExplicitForeground = null;
+                ExplicitForegroundColor = null;
+            }
+
+            if (background)
+            {
+                ExplicitBackground = null;
+                ExplicitBackgroundColor = null;
+            }
+
             OnColorsChanged();
         }
     }
