@@ -17,6 +17,7 @@ internal sealed class FatInode : IVfsInode
     public FatAttr Attributes { get; internal set; }
     public uint FirstCluster { get; internal set; }
     public uint Size { get; internal set; }
+    public FatEntryTimes Times { get; internal set; }
     public FatInode? Parent { get; internal set; }
 
     /// <summary>Byte offset within parent directory data of the 8.3 entry that backs this inode; <c>-1</c> for the root.</summary>

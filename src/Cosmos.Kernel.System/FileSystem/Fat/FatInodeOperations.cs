@@ -265,7 +265,7 @@ internal sealed class FatInodeOperations : IInodeOperations
         // filesystem unchanged (the allocator only fills free slots, so
         // the source entry stays valid until removed). Crash-safe too —
         // worst case is a transiently duplicated name, not a lost file.
-        if (!_superblock.AllocateDirectoryEntry(newDir, newName, attr, firstCluster, size, out _))
+        if (!_superblock.AllocateDirectoryEntry(newDir, newName, attr, firstCluster, size, out _, match.Times))
         {
             return false;
         }
@@ -317,8 +317,8 @@ internal sealed class FatInodeOperations : IInodeOperations
         stat.Size = node.Size;
         stat.PreferredBlockSize = _superblock.BlockSize;
         stat.Blocks = (ulong)node.ResolveChain().Count * _superblock.Boot.SectorsPerCluster;
-        stat.AccessTime = new VfsTimespec(0, 0);
-        stat.ModificationTime = new VfsTimespec(0, 0);
+        stat.AccessTime = FatAttributes.UnpackDateTime(node.Times.AccessDate, 0, 0);
+        stat.ModificationTime = FatAttributes.UnpackDateTime(node.Times.ModificationDate, node.Times.ModificationTime, 0);
         stat.ChangeTime = new VfsTimespec(0, 0);
         return true;
     }
@@ -326,6 +326,29 @@ internal sealed class FatInodeOperations : IInodeOperations
     public bool SetAttr(IVfsInode inode, SetAttrFlags flags, in VfsStat attributes)
     {
         if (inode is not FatInode node)
+        {
+            return false;
+        }
+
+        SetAttrFlags timestampFlags = flags & (SetAttrFlags.AccessTime | SetAttrFlags.ModificationTime);
+        ushort accessDate = 0;
+        ushort modificationDate = 0;
+        ushort modificationTime = 0;
+        if ((flags & SetAttrFlags.AccessTime) != 0)
+        {
+            if (!FatAttributes.TryPackDateTime(attributes.AccessTime, out accessDate, out _))
+            {
+                return false;
+            }
+        }
+        if ((flags & SetAttrFlags.ModificationTime) != 0)
+        {
+            if (!FatAttributes.TryPackDateTime(attributes.ModificationTime, out modificationDate, out modificationTime))
+            {
+                return false;
+            }
+        }
+        if (timestampFlags != SetAttrFlags.None && node.Parent is null)
         {
             return false;
         }
@@ -362,8 +385,10 @@ internal sealed class FatInodeOperations : IInodeOperations
             node.Attributes = cleared | preservedDir;
         }
 
-        _superblock.UpdateInodeEntry(node);
-        return true;
+        bool updated = _superblock.UpdateInodeEntry(node, timestampFlags,
+            new FatEntryTimes(accessDate, modificationDate, modificationTime),
+            updateMetadata: (flags & (SetAttrFlags.Mode | SetAttrFlags.Size)) != 0);
+        return updated || timestampFlags == SetAttrFlags.None;
     }
 
     private static void WriteDotEntries(Span<byte> clusterBuffer, uint selfCluster, uint parentCluster)

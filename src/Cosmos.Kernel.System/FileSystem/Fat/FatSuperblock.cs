@@ -106,6 +106,7 @@ internal sealed class FatSuperblock : IVfsSuperblock
             cached.Name = entry.Name;
             cached.Size = entry.Size;
             cached.Attributes = entry.Attributes;
+            cached.Times = entry.Times;
             cached.Parent = parent;
             cached.DirEntryByteOffset = entry.ByteOffset;
             cached.DirEntrySlotCount = entry.LfnEntryCount + ShortEntrySlotCount;
@@ -120,7 +121,7 @@ internal sealed class FatSuperblock : IVfsSuperblock
             entry.Size,
             parent,
             entry.ByteOffset,
-            entry.LfnEntryCount + ShortEntrySlotCount);
+            entry.LfnEntryCount + ShortEntrySlotCount) { Times = entry.Times };
 
         if (entry.FirstCluster >= FatTable.FirstDataCluster)
         {
@@ -185,7 +186,8 @@ internal sealed class FatSuperblock : IVfsSuperblock
         FatAttr attr,
         uint firstCluster,
         uint size,
-        [NotNullWhen(true)] out FatInode? created)
+        [NotNullWhen(true)] out FatInode? created,
+        FatEntryTimes times = default)
     {
         created = null;
         string longName = name.ToString();
@@ -221,7 +223,7 @@ internal sealed class FatSuperblock : IVfsSuperblock
             FatDirectory.WriteLfnEntries(data, slot, longName, shortBuffer);
         }
         int eightThreeOffset = slot + lfnCount * FatDirectory.EntrySize;
-        FatDirectory.WriteShortEntry(data, eightThreeOffset, shortBuffer, attr, firstCluster, size);
+        FatDirectory.WriteShortEntry(data, eightThreeOffset, shortBuffer, attr, firstCluster, size, times);
 
         // The run swallowed the 0x00 terminator: re-terminate after the
         // new entries, or stale bytes beyond get parsed back to life.
@@ -244,7 +246,7 @@ internal sealed class FatSuperblock : IVfsSuperblock
             size,
             parent,
             eightThreeOffset,
-            slots);
+            slots) { Times = times };
         if (firstCluster >= FatTable.FirstDataCluster)
         {
             _inodeCache[firstCluster] = node;
@@ -273,34 +275,42 @@ internal sealed class FatSuperblock : IVfsSuperblock
         }
     }
 
-    public void UpdateInodeEntry(FatInode inode)
+    public bool UpdateInodeEntry(FatInode inode, SetAttrFlags timestampFlags = SetAttrFlags.None,
+        FatEntryTimes times = default, bool updateMetadata = true)
     {
         if (inode.Parent is null || inode.DirEntryByteOffset < 0)
         {
-            return;
+            return false;
         }
 
         byte[] data = ReadDirectoryData(inode.Parent);
         int offset = inode.DirEntryByteOffset;
-        if (offset + FatDirectory.EntrySize > data.Length)
+        if (!HasLiveEntry(data, offset))
         {
-            return;
+            return false;
         }
 
-        // Defense in depth for handles that escaped the cache-based
-        // invalidation: never patch a slot that was deleted or is the
-        // directory terminator.
-        byte marker = data[offset];
-        if (marker == FatDirectory.DeletedMarker || marker == FatDirectory.EndOfDirectoryMarker)
+        if (updateMetadata)
         {
-            return;
+            BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.FirstClusterHighOffset, FatDirectory.ClusterWordBytes), (ushort)((inode.FirstCluster >> FatDirectory.ClusterHighShift) & FatDirectory.ClusterWordMask));
+            BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.FirstClusterLowOffset, FatDirectory.ClusterWordBytes), (ushort)(inode.FirstCluster & FatDirectory.ClusterWordMask));
+            BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.SizeOffset, FatDirectory.SizeFieldBytes), inode.Size);
+            data[offset + FatDirectory.AttributesOffset] = (byte)inode.Attributes;
         }
-
-        BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.FirstClusterHighOffset, FatDirectory.ClusterWordBytes), (ushort)((inode.FirstCluster >> FatDirectory.ClusterHighShift) & FatDirectory.ClusterWordMask));
-        BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.FirstClusterLowOffset, FatDirectory.ClusterWordBytes), (ushort)(inode.FirstCluster & FatDirectory.ClusterWordMask));
-        BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.SizeOffset, FatDirectory.SizeFieldBytes), inode.Size);
-        data[offset + FatDirectory.AttributesOffset] = (byte)inode.Attributes;
+        if ((timestampFlags & SetAttrFlags.AccessTime) != 0)
+        {
+            BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.AccessDateOffset), times.AccessDate);
+        }
+        if ((timestampFlags & SetAttrFlags.ModificationTime) != 0)
+        {
+            BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.ModificationDateOffset), times.ModificationDate);
+            BitConverter.TryWriteBytes(data.AsSpan(offset + FatDirectory.ModificationTimeOffset), times.ModificationTime);
+        }
         WriteDirectoryData(inode.Parent, data);
+        inode.Times = new FatEntryTimes(
+            BitConverter.ToUInt16(data, offset + FatDirectory.AccessDateOffset),
+            BitConverter.ToUInt16(data, offset + FatDirectory.ModificationDateOffset),
+            BitConverter.ToUInt16(data, offset + FatDirectory.ModificationTimeOffset));
 
         // Files created empty enter the world with cluster 0 and are never
         // cached; index the live inode once a first cluster exists so a
@@ -309,7 +319,13 @@ internal sealed class FatSuperblock : IVfsSuperblock
         {
             _inodeCache[inode.FirstCluster] = inode;
         }
+        return true;
     }
+
+    // Skip slots that were deleted or mark the end of the directory.
+    private static bool HasLiveEntry(byte[] data, int offset) =>
+        offset <= data.Length - FatDirectory.EntrySize &&
+        data[offset] is not (FatDirectory.DeletedMarker or FatDirectory.EndOfDirectoryMarker);
 
     public void TruncateChain(FatInode inode, uint newSize)
     {

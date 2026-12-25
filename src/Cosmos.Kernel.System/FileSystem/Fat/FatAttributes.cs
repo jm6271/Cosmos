@@ -144,6 +144,23 @@ internal static class FatAttributes
         return new VfsTimespec(epochSeconds, nanoseconds);
     }
 
+    public static bool TryPackDateTime(VfsTimespec value, out ushort date, out ushort time)
+    {
+        date = 0;
+        time = 0;
+        long firstSecond = ToUnixSeconds(FatEpochYear, 1, 1, 0, 0, 0);
+        long endSecond = ToUnixSeconds(FatEpochYear + DateYearMask + 1, 1, 1, 0, 0, 0);
+        if (value.Seconds < firstSecond || value.Seconds >= endSecond)
+        {
+            return false;
+        }
+
+        DateTime utc = DateTimeOffset.FromUnixTimeSeconds(value.Seconds).UtcDateTime;
+        date = (ushort)(((utc.Year - FatEpochYear) << DateYearShift) | (utc.Month << DateMonthShift) | utc.Day);
+        time = (ushort)((utc.Hour << TimeHourShift) | (utc.Minute << TimeMinuteShift) | (utc.Second / TwoSecondGranularity));
+        return true;
+    }
+
     private static long ToUnixSeconds(int year, int month, int day, int hour, int minute, int second)
     {
         if (month < 1 || month > MonthsPerYear || day < 1 || day > MaxDaysInMonth)

@@ -12,6 +12,7 @@ internal sealed class FatDirEntry
     public uint Size { get; }
     public int ByteOffset { get; }
     public int LfnEntryCount { get; }
+    public FatEntryTimes Times { get; }
     public bool IsDirectory => (Attributes & FatAttr.Directory) != 0;
     public bool IsVolumeId => (Attributes & FatAttr.VolumeId) != 0;
 
@@ -22,7 +23,8 @@ internal sealed class FatDirEntry
         uint firstCluster,
         uint size,
         int byteOffset,
-        int lfnEntryCount)
+        int lfnEntryCount,
+        FatEntryTimes times)
     {
         Name = name;
         ShortName = shortName;
@@ -31,8 +33,11 @@ internal sealed class FatDirEntry
         Size = size;
         ByteOffset = byteOffset;
         LfnEntryCount = lfnEntryCount;
+        Times = times;
     }
 }
+
+internal readonly record struct FatEntryTimes(ushort AccessDate, ushort ModificationDate, ushort ModificationTime);
 
 /// <summary>
 /// Parser and encoder for FAT directory clusters. Operates over raw byte
@@ -51,6 +56,10 @@ internal static class FatDirectory
 
     /// <summary>Byte offset of the attribute byte within an 8.3 entry.</summary>
     internal const int AttributesOffset = 11;
+
+    internal const int AccessDateOffset = 18;
+    internal const int ModificationTimeOffset = 22;
+    internal const int ModificationDateOffset = 24;
 
     /// <summary>Byte offset of the high 16 bits of the first cluster (FAT32; reserved on FAT12/16).</summary>
     internal const int FirstClusterHighOffset = 20;
@@ -271,7 +280,11 @@ internal static class FatDirectory
                 firstCluster,
                 size,
                 offset,
-                lfnValid ? lfnEntryCount : 0));
+                lfnValid ? lfnEntryCount : 0,
+                new FatEntryTimes(
+                    BitConverter.ToUInt16(buffer[(offset + AccessDateOffset)..]),
+                    BitConverter.ToUInt16(buffer[(offset + ModificationDateOffset)..]),
+                    BitConverter.ToUInt16(buffer[(offset + ModificationTimeOffset)..]))));
 
             lfnAccum.Clear();
             lfnLength = 0;
@@ -352,7 +365,8 @@ internal static class FatDirectory
         ReadOnlySpan<char> shortName11,
         FatAttr attributes,
         uint firstCluster,
-        uint size)
+        uint size,
+        FatEntryTimes times = default)
     {
         Span<byte> entry = dest.Slice(offset, EntrySize);
         entry.Clear();
@@ -370,6 +384,14 @@ internal static class FatDirectory
         BitConverter.TryWriteBytes(entry.Slice(FirstClusterHighOffset, ClusterWordBytes), (ushort)((firstCluster >> ClusterHighShift) & ClusterWordMask));
         BitConverter.TryWriteBytes(entry.Slice(FirstClusterLowOffset, ClusterWordBytes), (ushort)(firstCluster & ClusterWordMask));
         BitConverter.TryWriteBytes(entry.Slice(SizeOffset, SizeFieldBytes), size);
+        WriteTimes(entry, times);
+    }
+
+    internal static void WriteTimes(Span<byte> entry, FatEntryTimes times)
+    {
+        BitConverter.TryWriteBytes(entry[AccessDateOffset..], times.AccessDate);
+        BitConverter.TryWriteBytes(entry[ModificationDateOffset..], times.ModificationDate);
+        BitConverter.TryWriteBytes(entry[ModificationTimeOffset..], times.ModificationTime);
     }
 
     /// <summary>
