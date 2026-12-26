@@ -128,6 +128,7 @@ int _open(const char *path, int flags, ...)
         CosmosCreate = 0x40,
         CosmosExclusive = 0x80,
         CosmosTruncate = 0x200,
+        CosmosAppend = 0x400,
         CosmosPermissionMask = 0777,
     };
     if (path == NULL) {
@@ -138,7 +139,7 @@ int _open(const char *path, int flags, ...)
     // Some Newlib targets add this flag for "b" modes. Cosmos always uses bytes.
     flags &= ~O_BINARY;
 #endif
-    if ((flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC)) != 0) {
+    if ((flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND)) != 0) {
         errno = ENOTSUP;
         return -1;
     }
@@ -163,6 +164,8 @@ int _open(const char *path, int flags, ...)
         cosmos_flags |= CosmosExclusive;
     if (flags & O_TRUNC)
         cosmos_flags |= CosmosTruncate;
+    if (flags & O_APPEND)
+        cosmos_flags |= CosmosAppend;
 
     size_t length = strnlen(path, MaxPathBytes + 1);
     int64_t result = cosmos_open(path, length, cosmos_flags, mode);

@@ -46,7 +46,7 @@ static int check_read(const char *path)
         return 24;
     if (fopen("/programs/missing.txt", "rb") != NULL || errno != ENOENT)
         return 25;
-    if (fopen(path, "ab") != NULL || errno != ENOTSUP)
+    if (fopen(path, "ab") != NULL || errno != EROFS)
         return 26;
     return 0;
 }
@@ -70,6 +70,17 @@ static int check_write(const char *path)
     if (fread(buffer, 1, sizeof(buffer), file) != 3 || !feof(file) || ferror(file) ||
         memcmp(buffer, "new", 3) != 0 || fclose(file) != 0)
         return 34;
+
+    int first = open(path, O_WRONLY | O_TRUNC | O_APPEND);
+    int second = open(path, O_WRONLY | O_APPEND);
+    if (first < 0 || second < 0 || write(first, "a", 1) != 1 ||
+        write(second, "b", 1) != 1 || lseek(first, 0, SEEK_SET) != 0 ||
+        write(first, "c", 1) != 1 || close(second) != 0 || close(first) != 0)
+        return 35;
+    file = fopen(path, "rb");
+    if (file == NULL || fread(buffer, 1, sizeof(buffer), file) != 3 ||
+        memcmp(buffer, "abc", 3) != 0 || fclose(file) != 0)
+        return 36;
     return 0;
 }
 

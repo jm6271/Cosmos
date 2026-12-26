@@ -17,10 +17,11 @@ internal sealed class ProcessDescriptors : IDisposable
     private const ulong CreateFile = 0x40;
     private const ulong Exclusive = 0x80;
     private const ulong Truncate = 0x200;
+    private const ulong Append = 0x400;
     private const int DescriptorCount = 64;
 
     private readonly Mutex _lock = new();
-    private static readonly Mutex s_openLock = new();
+    private static readonly Mutex s_fileMutationLock = new();
     private readonly Descriptor?[] _entries = new Descriptor?[DescriptorCount];
 
     private ProcessDescriptors(ConsoleSession? console)
@@ -122,7 +123,8 @@ internal sealed class ProcessDescriptors : IDisposable
         bool writable = access is WriteOnly or ReadWrite;
         bool create = (flags & CreateFile) != 0;
         bool truncate = (flags & Truncate) != 0;
-        if (access == AccessMode || (flags & ~(AccessMode | CreateFile | Exclusive | Truncate)) != 0 ||
+        bool append = (flags & Append) != 0;
+        if (access == AccessMode || (flags & ~(AccessMode | CreateFile | Exclusive | Truncate | Append)) != 0 ||
             (flags & Exclusive) != 0 && !create || truncate && !writable || mode > (ulong)VfsMode.PermissionMask)
         {
             return SyscallError.InvalidArgument;
@@ -139,7 +141,7 @@ internal sealed class ProcessDescriptors : IDisposable
                 return SyscallError.TooManyFiles;
             }
 
-            s_openLock.Acquire();
+            s_fileMutationLock.Acquire();
             try
             {
                 if (writable && VfsManager.IsReadOnlyPath(path))
@@ -176,7 +178,7 @@ internal sealed class ProcessDescriptors : IDisposable
                         return SyscallError.Io;
                     }
 
-                    _entries[fd] = new(file, readable: access != WriteOnly, writable);
+                    _entries[fd] = new(file, readable: access != WriteOnly, writable, append);
                     return fd;
                 }
                 finally
@@ -189,7 +191,7 @@ internal sealed class ProcessDescriptors : IDisposable
             }
             finally
             {
-                s_openLock.Release();
+                s_fileMutationLock.Release();
             }
         }
         catch (IOException)
@@ -299,14 +301,16 @@ internal sealed class ProcessDescriptors : IDisposable
         private readonly AnsiColorOutput? _ansiOutput;
         private readonly Encoder? _encoder;
         private readonly byte[]? _pendingInput;
+        private readonly bool _append;
         private int _inputStart;
         private int _inputEnd;
 
-        internal Descriptor(IVfsFileHandle file, bool readable, bool writable)
+        internal Descriptor(IVfsFileHandle file, bool readable, bool writable, bool append)
         {
             File = file;
             Readable = readable;
             Writable = writable;
+            _append = append;
         }
 
         internal Descriptor(ConsoleSession? console, bool readable)
@@ -359,7 +363,19 @@ internal sealed class ProcessDescriptors : IDisposable
         {
             if (File is { } file)
             {
-                return file.Write(buffer);
+                // Serialize the end-of-file lookup and write against writes and truncation
+                // through other userland descriptors.
+                s_fileMutationLock.Acquire();
+                try
+                {
+                    return _append && !file.TrySeek(0, SeekWhence.End)
+                        ? SyscallError.Io
+                        : file.Write(buffer);
+                }
+                finally
+                {
+                    s_fileMutationLock.Release();
+                }
             }
 
             if (_console is null || _console.IsClosed)

@@ -201,7 +201,6 @@ internal sealed class FatInodeOperations : IInodeOperations
         {
             _superblock.Fat.Free(match.FirstCluster);
         }
-        _superblock.ForgetInode(match.FirstCluster);
         return true;
     }
 
@@ -234,7 +233,6 @@ internal sealed class FatInodeOperations : IInodeOperations
         {
             _superblock.Fat.Free(target.FirstCluster);
         }
-        _superblock.ForgetInode(match.FirstCluster);
         return true;
     }
 
@@ -271,7 +269,6 @@ internal sealed class FatInodeOperations : IInodeOperations
         }
 
         _superblock.RemoveDirectoryEntry(oldDir, match);
-        _superblock.ForgetInode(match.FirstCluster);
 
         // A directory moved across parents keeps a '..' pointing at the
         // old parent; rewrite it (0 when the new parent is the root).

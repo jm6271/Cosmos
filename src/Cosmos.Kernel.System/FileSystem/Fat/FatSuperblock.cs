@@ -11,7 +11,7 @@ internal sealed class FatSuperblock : IVfsSuperblock
     private const int ShortEntrySlotCount = 1;
 
     private readonly IBlockDevice _device;
-    private readonly Dictionary<uint, FatInode> _inodeCache = [];
+    private readonly Dictionary<(uint ParentCluster, int EntryOffset), FatInode> _inodeCache = [];
 
     public FatBootSector Boot { get; }
     public FatTable Fat { get; }
@@ -97,11 +97,10 @@ internal sealed class FatSuperblock : IVfsSuperblock
 
     public FatInode GetOrCreateInode(FatInode parent, FatDirEntry entry)
     {
-        // TODO: one inode per file, empty files included. The cache is keyed by first cluster, which an
-        // empty file does not have: each open of one gets an inode of its own, so a handle opened
-        // before another wrote to the file reads it as empty still (files.lua of the Lua 5.5 test
-        // suite, which reads through one handle what it wrote through another).
-        if (entry.FirstCluster >= FatTable.FirstDataCluster && _inodeCache.TryGetValue(entry.FirstCluster, out FatInode? cached))
+        // The directory slot identifies the file even when its first cluster
+        // changes as an open file grows from, or is truncated to, zero bytes.
+        var key = (parent.FirstCluster, entry.ByteOffset);
+        if (_inodeCache.TryGetValue(key, out FatInode? cached))
         {
             cached.Name = entry.Name;
             cached.Size = entry.Size;
@@ -123,19 +122,8 @@ internal sealed class FatSuperblock : IVfsSuperblock
             entry.ByteOffset,
             entry.LfnEntryCount + ShortEntrySlotCount) { Times = entry.Times };
 
-        if (entry.FirstCluster >= FatTable.FirstDataCluster)
-        {
-            _inodeCache[entry.FirstCluster] = node;
-        }
+        _inodeCache[key] = node;
         return node;
-    }
-
-    public void ForgetInode(uint firstCluster)
-    {
-        if (firstCluster >= FatTable.FirstDataCluster)
-        {
-            _inodeCache.Remove(firstCluster);
-        }
     }
 
     public bool FindChildEntry(FatInode parent, ReadOnlySpan<char> name, [NotNullWhen(true)] out FatDirEntry? match)
@@ -247,10 +235,7 @@ internal sealed class FatSuperblock : IVfsSuperblock
             parent,
             eightThreeOffset,
             slots) { Times = times };
-        if (firstCluster >= FatTable.FirstDataCluster)
-        {
-            _inodeCache[firstCluster] = node;
-        }
+        _inodeCache[(parent.FirstCluster, eightThreeOffset)] = node;
         created = node;
         return true;
     }
@@ -267,9 +252,7 @@ internal sealed class FatSuperblock : IVfsSuperblock
         // later Fsync must not patch whatever entry reuses this slot
         // (cross-link corruption of the new file). Invalidate the offset
         // while the cache can still locate the inode.
-        if (match.FirstCluster >= FatTable.FirstDataCluster
-            && _inodeCache.TryGetValue(match.FirstCluster, out FatInode? live)
-            && live.DirEntryByteOffset == match.ByteOffset)
+        if (_inodeCache.Remove((parent.FirstCluster, match.ByteOffset), out FatInode? live))
         {
             live.DirEntryByteOffset = FatInode.NoDirEntryOffset;
         }
@@ -312,13 +295,6 @@ internal sealed class FatSuperblock : IVfsSuperblock
             BitConverter.ToUInt16(data, offset + FatDirectory.ModificationDateOffset),
             BitConverter.ToUInt16(data, offset + FatDirectory.ModificationTimeOffset));
 
-        // Files created empty enter the world with cluster 0 and are never
-        // cached; index the live inode once a first cluster exists so a
-        // later unlink can invalidate this object's slot reference.
-        if (inode.FirstCluster >= FatTable.FirstDataCluster)
-        {
-            _inodeCache[inode.FirstCluster] = inode;
-        }
         return true;
     }
 

@@ -33,7 +33,7 @@ Validate the full buffer using `IsReadable` or `IsWritable` before I/O when the 
 | 0 | `exit` | `status` in the low signed 32 bits. Ends the process and all its threads. |
 | 1 | `write` | `fd, buffer, length`. Returns the number of bytes written. |
 | 2 | `read` | `fd, buffer, length`. Returns the number of bytes read, or zero at EOF. Console input returns `EAGAIN` when the session has no queued text input. |
-| 3 | `open` | `path, path_length, flags, mode`. Reads an absolute UTF-8 path of 1–4096 bytes without a terminator. Access flags are 0 for read, 1 for write and 2 for read/write. Optional flags are `0x40` create, `0x80` exclusive create and `0x200` truncate. The creation mode uses the low nine permission bits. Returns a descriptor. |
+| 3 | `open` | `path, path_length, flags, mode`. Reads an absolute UTF-8 path of 1–4096 bytes without a terminator. Access flags are 0 for read, 1 for write and 2 for read/write. Optional flags are `0x40` create, `0x80` exclusive create, `0x200` truncate and `0x400` append. Append moves the file position to the end before each write. The creation mode uses the low nine permission bits. Returns a descriptor. |
 | 4 | `close` | `fd`. Releases the descriptor and returns zero. |
 | 5 | `seek` | `fd, signed_offset, origin`. Origins 0, 1 and 2 select the start, current position and end. Returns the new byte offset. Console descriptors return `ESPIPE`. |
 | 6 | `mmap` | `length, protection`. Returns the base of a zero-filled anonymous mapping. Protection is 1 for read, 3 for read/write or 5 for read/execute. |

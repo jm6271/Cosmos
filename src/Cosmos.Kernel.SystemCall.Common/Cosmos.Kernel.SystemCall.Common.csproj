@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Description>Opt-in common user-mode syscall handlers for Cosmos kernels.</Description>
+    <PackageVersion Condition="'$(CosmosCommonSyscallsPackageVersion)' != ''">$(CosmosCommonSyscallsPackageVersion)</PackageVersion>
     <PackageLicenseExpression>BSD-3-Clause</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup>
