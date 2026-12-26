@@ -42,6 +42,7 @@ Validate the full buffer using `IsReadable` or `IsWritable` before I/O when the 
 | 9 | `sleep` | `milliseconds`, an unsigned 32-bit duration. Zero yields. Returns zero. |
 | 10 | `thread_create` | `entry, argument, stack_length`. Starts an entry stub with a new guarded stack and `argument` in `rdi` or `x0`. Returns the thread ID. |
 | 11 | `thread_exit` | `status` in the low signed 32 bits. Ends the calling thread. If it is the last thread, its status becomes the process status. |
+| 12 | `get_wall_clock` | No arguments. Returns the kernel's UTC clock in microseconds since the Unix epoch, or `EIO` when the kernel clock is uninitialized. |
 
 Each process starts with descriptor 0 for console input and descriptors 1 and 2 for console output. The table has 64 entries. Open file descriptors hold VFS handles with independent file positions. Reads and writes accept lengths up to `INT_MAX` and transfer at most 64 KiB per call. Console output accepts UTF-8 across calls.
 

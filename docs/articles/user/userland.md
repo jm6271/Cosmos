@@ -69,7 +69,7 @@ The program writes to standard output on the kernel console. A successful `WaitF
 
 ## Build with Newlib
 
-Newlib lets a static, single-threaded C program use a standard `main`, formatted console output, heap allocation, file I/O, and normal C process exit. Cosmos supplies the startup code, a 1 MiB heap arena, and the syscall bridge.
+Newlib lets a static, single-threaded C program use a standard `main`, formatted console output, heap allocation, file I/O, and normal C process exit. Cosmos supplies the startup code, a 1 MiB heap arena, and the syscall bridge. Newlib's `gettimeofday` and `time` use `cosmos_get_wall_clock()`, which returns the kernel's UTC clock in microseconds since the Unix epoch or `-EIO` when the kernel clock is uninitialized. Use a monotonic clock for elapsed time.
 
 Use absolute UTF-8 paths within a mounted Cosmos filesystem. Open modes support reading, writing, updating, and exclusive creation. For example, use `fopen(path, "rb")` to read an ISO file, or `fopen(path, "w")` to create or truncate a regular file on a writable mount. Read-only mounts reject write modes with `EROFS`. The port also supports descriptor reads, writes, seeks, and close. Append mode returns `ENOTSUP`. Descriptor metadata and thread support remain outside the supported surface.
 

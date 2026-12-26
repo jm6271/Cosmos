@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 static int initialized;
@@ -99,6 +101,13 @@ int main(int argc, char **argv)
     int file_status = check_read(argv[2]);
     if (file_status != 0)
         return file_status;
+
+    struct timeval wall_clock;
+    if (gettimeofday(&wall_clock, NULL) != 0 ||
+        wall_clock.tv_sec < 1700000000 ||
+        wall_clock.tv_usec < 0 || wall_clock.tv_usec >= 1000000 ||
+        time(NULL) < wall_clock.tv_sec)
+        return 3;
 
     char *text = malloc(32);
     if (text == NULL)

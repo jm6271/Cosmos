@@ -17,6 +17,7 @@ public static class SyscallNumbers
     public const ulong Sleep = 9;
     public const ulong ThreadCreate = 10;
     public const ulong ThreadExit = 11;
+    public const ulong GetWallClock = 12;
     public const ulong FirstExtension = 0x10000;
 }
 

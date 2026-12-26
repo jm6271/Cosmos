@@ -36,6 +36,15 @@ public static partial class CommonSyscalls
         return 0;
     }
 
+    // The kernel's UTC clock returns the Unix epoch when no timer is initialized.
+    [SystemCall(SyscallNumbers.GetWallClock)]
+    private static partial long GetWallClock(SyscallContext context);
+    private static partial long GetWallClock(SyscallContext context)
+    {
+        long ticks = DateTime.UtcNow.Ticks - DateTime.UnixEpoch.Ticks;
+        return ticks > 0 ? ticks / TimeSpan.TicksPerMicrosecond : SyscallError.Io;
+    }
+
     [SystemCall(SyscallNumbers.Read)]
     private static partial long Read(SyscallContext context, ulong fd, UserMemory<byte> target);
     private static partial long Read(SyscallContext context, ulong fd, UserMemory<byte> target)

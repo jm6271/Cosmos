@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include "cosmos_syscalls.h"
@@ -72,6 +73,24 @@ _off_t _lseek(int fd, _off_t offset, int origin)
 {
     int64_t result = cosmos_seek(fd, offset, origin);
     return result < 0 ? fail_syscall(result) : result;
+}
+
+int _gettimeofday(struct timeval *time, void *timezone)
+{
+    (void)timezone;
+    if (time == NULL) {
+        errno = EFAULT;
+        return -1;
+    }
+
+    int64_t microseconds = cosmos_get_wall_clock();
+    if (microseconds < 0)
+        return fail_syscall(microseconds);
+
+    enum { MicrosecondsPerSecond = 1000000 };
+    time->tv_sec = microseconds / MicrosecondsPerSecond;
+    time->tv_usec = microseconds % MicrosecondsPerSecond;
+    return 0;
 }
 
 void *_sbrk(ptrdiff_t increment)
