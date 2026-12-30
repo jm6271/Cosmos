@@ -1,10 +1,10 @@
 {
-  "sdk": {
-    "version": "11.0.100",
-    "rollForward": "latestFeature"
-  },
-  "msbuild-sdks": {
-    "Cosmos.Sdk": "3.0.104.20261226"
-  }
+    "sdk": {
+        "version": "11.0.100",
+        "rollForward": "latestFeature"
+    },
+    "msbuild-sdks": {
+        "Cosmos.Sdk": "3.0.108"
+    }
 }
 
