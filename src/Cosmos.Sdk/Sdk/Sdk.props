@@ -8,6 +8,13 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <SelfContained>true</SelfContained>
     <PublishTrimmed>true</PublishTrimmed>
+    <!-- A project that sets PublishAot brings in the NativeAOT targets of the
+         .NET SDK, whose publish compiles it again, into a Linux program.
+         Cosmos.Build.Ilc has compiled the kernel by then, and those targets add
+         its patched assembly to a list of ILC inputs that already holds it:
+         "Multiple input files matching same simple name". This turns that
+         second compilation off and leaves the rest of what PublishAot sets. -->
+    <NativeCompilationDuringPublish>false</NativeCompilationDuringPublish>
     <IlcSystemModule>System.Private.CoreLib</IlcSystemModule>
     <!-- Write the generated entry point and driver manifest under obj/ (the
          generated/ folder of the intermediate path), so a kernel author can read
@@ -86,6 +93,7 @@
     <CosmosEnableScheduler Condition="'$(CosmosEnableScheduler)' == ''">true</CosmosEnableScheduler>
     <CosmosEnableAudio Condition="'$(CosmosEnableAudio)' == ''">true</CosmosEnableAudio>
     <CosmosEnableFinalizerThread Condition="'$(CosmosEnableFinalizerThread)' == ''">true</CosmosEnableFinalizerThread>
+    <UseExceptionFrameIndex Condition="'$(UseExceptionFrameIndex)' == ''">true</UseExceptionFrameIndex>
     <!-- CosmosEnableUsb has no default here: it follows CosmosEnableKeyboard,
          CosmosEnableMouse and CosmosEnableStorage, which the kernel project sets
          after this file is imported, so Sdk.targets defaults it once their
@@ -125,12 +133,16 @@
     <RuntimeHostConfigurationOption Include="Cosmos.Kernel.Core.Scheduler.Enabled" Value="$(CosmosEnableScheduler)" Trim="true"/>
     <RuntimeHostConfigurationOption Include="Cosmos.Kernel.System.Audio.Enabled" Value="$(CosmosEnableAudio)" Trim="true"/>
     <RuntimeHostConfigurationOption Include="Cosmos.Kernel.Core.FinalizerThread.Enabled" Value="$(CosmosEnableFinalizerThread)" Trim="true"/>
+    <RuntimeHostConfigurationOption Include="Cosmos.Kernel.Core.ExceptionFrameIndex.Enabled" Value="$(UseExceptionFrameIndex)" Trim="true"/>
     <!-- Key must match PCScreenFont.Default.DefaultFontKey ("...Fonts.DefaultFont");
          it was previously written as "...Fonts.CustomFont", which nothing reads. -->
     <RuntimeHostConfigurationOption Condition="'$(CosmosDefaultFont)' != ''" Include="Cosmos.Kernel.System.Graphics.Fonts.DefaultFont" Value="$(CosmosDefaultFont)" />
     <!-- Root architecture-specific HAL assemblies to ensure module initializers run -->
     <IlcArg Condition="'$(DefineConstants)' != '' AND $(DefineConstants.Contains('ARCH_X64'))" Include="--root:Cosmos.Kernel.HAL.X64"/>
     <IlcArg Condition="'$(DefineConstants)' != '' AND $(DefineConstants.Contains('ARCH_ARM64'))" Include="--root:Cosmos.Kernel.HAL.ARM64"/>
+    <!-- StackTrace Support -->
+    <IlcArg Condition= "'$(StackTraceSupport)' != 'false'" Include="--feature:Cosmos.Kernel.Core.Runtime.StackTraceMetadata.IsSupported=true"/>
+    <IlcArg Condition= "'$(StackTraceSupport)' == 'false'" Include="--feature:Cosmos.Kernel.Core.Runtime.StackTraceMetadata.IsSupported=false"/>
   </ItemGroup>
 
   <!-- Plugs -->
